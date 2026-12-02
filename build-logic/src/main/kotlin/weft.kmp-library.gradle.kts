@@ -32,7 +32,8 @@ kotlin {
 
     if (webEnabled) {
         js {
-            nodejs()
+            // Property tests run hundreds of simulated syncs; Mocha's default is two seconds.
+            nodejs { testTask { useMocha { timeout = "120s" } } }
             browser { testTask { enabled = false } }
         }
         @OptIn(ExperimentalWasmDsl::class)

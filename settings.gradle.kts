@@ -18,3 +18,5 @@ dependencyResolutionManagement {
 rootProject.name = "weft"
 
 include(":weft-core")
+include(":weft-engine")
+include(":weft-testing")

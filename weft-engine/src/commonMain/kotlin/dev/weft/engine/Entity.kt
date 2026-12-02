@@ -1,0 +1,96 @@
+package dev.weft.engine
+
+import dev.weft.core.EntityKey
+import dev.weft.core.EntityState
+import dev.weft.core.Hlc
+import dev.weft.core.Value
+import dev.weft.core.booleanOrNull
+import dev.weft.core.doubleOrNull
+import dev.weft.core.longOrNull
+import dev.weft.core.textOrNull
+
+/** A read-only view of one merged entity, with typed accessors for its fields. */
+public class Entity(
+    /** The entity's collection and id. */
+    public val key: EntityKey,
+    /** The underlying CRDT state. */
+    public val state: EntityState,
+) {
+    /** The entity's primary key. */
+    public val id: String get() = key.entity
+
+    /** Timestamp of the latest edit merged into this entity. */
+    public val updatedAt: Hlc? get() = state.updatedAt
+
+    /** The raw value of a last-writer-wins field, or null if never set. */
+    public operator fun get(field: String): Value? = state.field(field)
+
+    /** A string field, or null if unset, null or of another type. */
+    public fun text(field: String): String? = state.field(field)?.textOrNull
+
+    /** An integer field, or null if unset, null or of another type. */
+    public fun long(field: String): Long? = state.field(field)?.longOrNull
+
+    /** A float field, or null if unset, null or of another type. */
+    public fun double(field: String): Double? = state.field(field)?.doubleOrNull
+
+    /** A boolean field, or null if unset, null or of another type. */
+    public fun bool(field: String): Boolean? = state.field(field)?.booleanOrNull
+
+    /** The value of a counter field; zero if never changed. */
+    public fun counter(field: String): Long = state.counter(field)
+
+    /** The elements of a set field. */
+    public fun set(field: String): Set<Value> = state.set(field)
+
+    /** The string elements of a set field, sorted. */
+    public fun strings(field: String): List<String> = state.set(field).mapNotNull { it.textOrNull }.sorted()
+
+    override fun equals(other: Any?): Boolean = other is Entity && key == other.key && state == other.state
+
+    override fun hashCode(): Int = 31 * key.hashCode() + state.hashCode()
+
+    override fun toString(): String = "Entity($key)"
+}
+
+/** Collects the writes of one [MemoryStore.write] transaction. */
+public interface WriteScope {
+    /** Sets a last-writer-wins field. */
+    public fun set(key: EntityKey, field: String, value: Value)
+
+    /** Deletes an entity. Its data is kept under a tombstone until restored. */
+    public fun delete(key: EntityKey)
+
+    /** Brings a deleted entity back. */
+    public fun restore(key: EntityKey)
+
+    /** Adds [delta] (which may be negative) to a counter field. */
+    public fun increment(key: EntityKey, field: String, delta: Long = 1)
+
+    /** Adds [element] to a set field. */
+    public fun add(key: EntityKey, field: String, element: Value)
+
+    /** Removes [element] from a set field. Does nothing if it is not there. */
+    public fun remove(key: EntityKey, field: String, element: Value)
+
+    /** The entity as it stands inside this transaction, or null if nothing was written to it. */
+    public fun read(key: EntityKey): Entity?
+
+    /** Sets a string field. */
+    public fun set(key: EntityKey, field: String, value: String?): Unit = set(key, field, Value.of(value))
+
+    /** Sets an integer field. */
+    public fun set(key: EntityKey, field: String, value: Long?): Unit = set(key, field, Value.of(value))
+
+    /** Sets a boolean field. */
+    public fun set(key: EntityKey, field: String, value: Boolean?): Unit = set(key, field, Value.of(value))
+
+    /** Sets a float field. */
+    public fun set(key: EntityKey, field: String, value: Double?): Unit = set(key, field, Value.of(value))
+
+    /** Adds a string to a set field. */
+    public fun add(key: EntityKey, field: String, element: String): Unit = add(key, field, Value.Text(element))
+
+    /** Removes a string from a set field. */
+    public fun remove(key: EntityKey, field: String, element: String): Unit = remove(key, field, Value.Text(element))
+}

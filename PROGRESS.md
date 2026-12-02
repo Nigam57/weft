@@ -3,22 +3,23 @@
 **Read this first in every session**, then `docs/DECISIONS.md` and `git log -20`. Continue from
 "Next step". Never redo finished work. Run `. .\scripts\env.ps1` before any command.
 
-## Current milestone: M0
+## Current milestone: M4
 
 ## Next step
 
-Finish the research phase (`docs/RESEARCH.md`), then scaffold the modules and get an empty build green.
+Build `:weft-room` + `:weft-ksp` (Room 3 store, `@Syncable` annotations, KSP schema/trigger generation, persistence tests).
+Modules are added to `settings.gradle.kts` as they are built, so the tree always compiles.
 
 ## Milestones
 
-- [ ] **M0** Research, environment inventory, scaffold, version catalog, CI skeleton, empty modules compile
+- [x] **M0** Research, environment inventory, scaffold, version catalog, CI skeleton, empty modules compile
   - [x] Environment inventory (`docs/ENV_INVENTORY.md`), `scripts/env.ps1`, `D:\dev` caches
-  - [ ] Research phase (`docs/RESEARCH.md`) with go/no-go
-  - [ ] Gradle scaffold, version catalog, all modules compile
-  - [ ] CI skeleton
-- [ ] **M1** `:weft-core`: HLC, LWW, tombstones, PN-counter, OR-Set, fractional list, serialization, property tests
-- [ ] **M2** `:weft-testing` harness and the convergence suite on a fake network
-- [ ] **M3** `:weft-engine`: op-log store interface, delta sync, retry, idempotency, in-memory store
+  - [x] Research phase (`docs/RESEARCH.md`) with go/no-go
+  - [x] Gradle scaffold, version catalog, convention plugin (`build-logic`)
+  - [ ] CI workflow (written with M7 polish; tracked there)
+- [x] **M1** `:weft-core`: HLC, LWW, tombstones, PN-counter, OR-Set, fractional list, serialization, property tests
+- [x] **M2** `:weft-testing` harness and the convergence suite on a fake network
+- [x] **M3** `:weft-engine`: op-log store interface, delta sync, retry, idempotency, in-memory store
 - [ ] **M4** `:weft-room` + `:weft-ksp`: annotations, codegen, Room store, persistence tests
 - [ ] **M5** `:weft-server` + `:weft-transport-ktor`: end-to-end tests against a real local server
 - [ ] **M6** `:weft-compose` + `:demo`: Desktop, then Android, then web if feasible
@@ -27,8 +28,15 @@ Finish the research phase (`docs/RESEARCH.md`), then scaffold the modules and ge
 
 ## Known issues
 
-None yet.
+- JVM networking on this PC needs `-Djava.net.preferIPv4Stack=true` (set in `gradle.properties` and `scripts/env.ps1`).
+- Use `.\scripts\gw.ps1 <tasks>` to run Gradle: it sources the environment and logs to `D:\dev	mp\gradle-last.log`.
+
+## Test status
+
+`.\scripts\gw.ps1 allTests` is green on JVM, Android host, JS (Node) and Wasm (Node):
+`weft-core` 54 tests, `weft-testing` 8, `weft-engine` 17 (per target).
 
 ## Session log
 
 - 2026-12-02: project started. Inventory done, nothing installed, caches on `D:\dev`.
+- 2026-12-02: M0-M3 done. Core CRDTs, engine, in-memory store, test harness. Rejected ops roll back (confirmed vs pending state).

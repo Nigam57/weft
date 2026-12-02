@@ -1,5 +1,10 @@
 import org.jetbrains.kotlin.gradle.targets.js.nodejs.NodeJsEnvSpec
 import org.jetbrains.kotlin.gradle.targets.js.nodejs.NodeJsPlugin
+import org.jetbrains.kotlin.gradle.targets.js.nodejs.NodeJsRootPlugin
+import org.jetbrains.kotlin.gradle.targets.js.npm.LockFileMismatchReport
+import org.jetbrains.kotlin.gradle.targets.js.npm.NpmExtension
+import org.jetbrains.kotlin.gradle.targets.wasm.nodejs.WasmNodeJsRootPlugin
+import org.jetbrains.kotlin.gradle.targets.wasm.npm.WasmNpmExtension
 import org.jetbrains.kotlin.gradle.targets.wasm.nodejs.WasmNodeJsEnvSpec
 import org.jetbrains.kotlin.gradle.targets.wasm.nodejs.WasmNodeJsPlugin
 
@@ -15,4 +20,19 @@ plugins {
 allprojects {
     plugins.withType<NodeJsPlugin> { the<NodeJsEnvSpec>().download.set(false) }
     plugins.withType<WasmNodeJsPlugin> { the<WasmNodeJsEnvSpec>().download.set(false) }
+}
+
+// The npm lock files under kotlin-js-store/ change whenever a module gains a web target.
+// Rewrite them in place instead of failing the build; the diff still shows up in review.
+plugins.withType<NodeJsRootPlugin> {
+    the<NpmExtension>().apply {
+        packageLockMismatchReport.set(LockFileMismatchReport.WARNING)
+        packageLockAutoReplace.set(true)
+    }
+}
+plugins.withType<WasmNodeJsRootPlugin> {
+    the<WasmNpmExtension>().apply {
+        packageLockMismatchReport.set(LockFileMismatchReport.WARNING)
+        packageLockAutoReplace.set(true)
+    }
 }

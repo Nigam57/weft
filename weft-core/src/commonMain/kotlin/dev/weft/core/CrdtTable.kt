@@ -34,6 +34,11 @@ public class CrdtTable(initial: Map<EntityKey, EntityState> = emptyMap()) {
         entities[key] = if (existing == null) state else existing.merge(state)
     }
 
+    /** Overwrites the state of [key] without merging. An empty [state] removes the entity. */
+    public fun replace(key: EntityKey, state: EntityState) {
+        if (state == EntityState.Empty) entities.remove(key) else entities[key] = state
+    }
+
     /** Merges every entity of [other] into this table. */
     public fun mergeAll(other: CrdtTable) {
         for ((key, state) in other.entities) merge(key, state)
