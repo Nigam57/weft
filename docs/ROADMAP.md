@@ -39,8 +39,6 @@ Plain collaborative text exists (`@SyncText`) and is compact: runs instead of ch
 deleted content, edits applied in place. Still missing:
 - a Compose text field binding that sends the user's actual inserts and deletes and keeps the
   cursor in place when remote edits arrive, instead of comparing whole texts;
-- squashing a burst of keystroke ops into one op before it is uploaded (the op log, not the
-  state, is now where typing costs bytes);
 - dropping the numbering of long-deleted stretches once every device has seen the delete. This
   needs the server to know what every device has seen, so it belongs with log compaction. After
   the content is gone it saves little;

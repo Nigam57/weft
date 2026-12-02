@@ -71,8 +71,9 @@ Totals: 141 tests, 447 executions across targets, all passing
   another device's edit merged in would undo that edit. The demo saves on every keystroke.
 - **Old demo databases are wiped.** The cards table gained a column; the demo falls back to a
   destructive migration and pulls its data from the server again.
-- **Every keystroke in a text field is an op.** State stays small, but the op log grows by about
-  80 bytes per keystroke until ops are squashed or the log is compacted (both on the roadmap).
+- **A burst of typing is one op.** Keystrokes that continue each other are joined before upload,
+  so a sentence costs one op in the log, not one per key. A correction in the middle of a text
+  starts a new op.
 - **A first sync no longer replays history.** The server keeps merged state, sends that to a new
   device, and drops ops older than thirty days. A million ops over 20,000 rows now reach a Room
   database in 1.1 s instead of two minutes. A device away for longer than the retention merges a

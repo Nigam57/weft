@@ -140,6 +140,40 @@ class SnapshotSyncTest {
     }
 
     @Test
+    fun aTypedSentenceIsUploadedAsOneOp() = runTest {
+        val harness = SyncHarness.inMemory(replicas = 2)
+        val (phone, laptop) = harness.replicas
+        val sentence = "Typed one key at a time."
+        for (i in 1..sentence.length) phone.store.write { editText(cards[0], "notes", sentence.take(i)) }
+        assertEquals(1, phone.store.pendingCount.first(), "24 keystrokes, one pending op")
+        assertEquals(1, phone.store.recentOps.first().size, "and one line in the inspector")
+        harness.settle()
+        harness.assertConverged()
+        assertEquals(1, harness.server.ops().size)
+        assertEquals(sentence, laptop.store.get(cards[0])?.mergedText("notes"))
+    }
+
+    @Test
+    fun anOpThatMayBeOnTheWireIsNeverChanged() = runTest {
+        val harness = SyncHarness.inMemory(replicas = 2)
+        val (phone, laptop) = harness.replicas
+        phone.store.write { editText(cards[0], "notes", "ab") }
+        // The server stores "ab" but its reply is lost; the phone keeps typing.
+        phone.link.lostReplyRate = 1.0
+        assertFailsWith<TransportException> { phone.engine.syncOnce() }
+        phone.store.write { editText(cards[0], "notes", "abc") }
+        phone.store.write { editText(cards[0], "notes", "abcd") }
+        assertEquals(2, phone.store.pendingCount.first(), "the sent op is kept as it was; the two later keystrokes joined each other")
+        val pending = phone.store.pending(10)
+        assertEquals(listOf("ab", "cd"), pending.map { (it.change as dev.weft.core.Change.TextInsert).text })
+
+        phone.link.lostReplyRate = 0.0
+        harness.settle()
+        harness.assertConverged()
+        assertEquals("abcd", laptop.store.get(cards[0])?.mergedText("notes"))
+    }
+
+    @Test
     fun withoutSnapshotsANewReplicaReplaysTheLogAndATrimmedLogIsAnError() = runTest {
         val harness = SyncHarness.inMemory(replicas = 2)
         val (writer, late) = harness.replicas

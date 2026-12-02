@@ -227,7 +227,7 @@ Read these before adopting it. The reasoning is in [docs/HOW_IT_WORKS.md](docs/H
 - CRDTs make devices agree; they cannot enforce rules across rows such as uniqueness or
   "never below zero". Enforce those on a server.
 - Last-writer-wins keeps one of two concurrent edits to the same field. For long text use
-  `@SyncText`, which merges them. It is plain text only, and every keystroke is an op in the log.
+  `@SyncText`, which merges them. It is plain text only.
 - Deleted rows, removed set elements and deleted text leave small tombstones that are never
   pruned, on devices and on the server.
 - One token grants access to one shared data set. No per-user permissions yet.

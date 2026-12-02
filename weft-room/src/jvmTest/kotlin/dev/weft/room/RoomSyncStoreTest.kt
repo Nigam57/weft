@@ -245,6 +245,29 @@ class RoomSyncStoreTest {
     }
 
     @Test
+    fun typingIntoATextColumnQueuesOneOpNotOnePerKeystroke(): Unit = runBlocking {
+        val harness = harness(2)
+        val (phone, laptop) = harness.replicas
+        phone.store.cards.insert(Card("c1", "Release"))
+        harness.settle()
+        val sentence = "Typed one key at a time."
+        for (i in 1..sentence.length) {
+            phone.store.cards.setNotes("c1", sentence.take(i))
+            assertEquals(1, phone.store.capture())
+        }
+        assertEquals(1, phone.store.pendingCount.first())
+        assertEquals(Change.TextInsert("notes", 0, null, sentence), phone.store.pending(10).single().change)
+        // That op has now been handed out for upload, so the next keystroke must not alter it.
+        phone.store.cards.setNotes("c1", "$sentence!")
+        phone.store.capture()
+        assertEquals(listOf(sentence, "!"), phone.store.pending(10).map { (it.change as Change.TextInsert).text })
+
+        harness.settle()
+        harness.assertConverged()
+        assertEquals("$sentence!", laptop.store.cards.get("c1")?.notes)
+    }
+
+    @Test
     fun twoClientsEditDifferentPartsOfTheSameNotesOffline(): Unit = runBlocking {
         val harness = harness(2)
         val (phone, laptop) = harness.replicas

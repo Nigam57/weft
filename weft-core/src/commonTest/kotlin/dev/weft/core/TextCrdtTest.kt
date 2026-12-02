@@ -125,6 +125,59 @@ class TextCrdtTest {
     }
 
     @Test
+    fun keystrokesThatContinueEachOtherSquashIntoOneOpWithTheSameEffect() = runTest {
+        checkAll(config(200), Arb.long()) { seed ->
+            val random = Random(seed)
+            val device = Device(alice)
+            var model = ""
+            repeat(30) {
+                // Mostly typing at the end, sometimes a correction somewhere else.
+                model = if (random.nextInt(5) == 0 && model.isNotEmpty()) {
+                    val at = random.nextInt(model.length)
+                    model.removeRange(at, (at + 1 + random.nextInt(2)).coerceAtMost(model.length))
+                } else {
+                    model + WORDS[random.nextInt(WORDS.size)]
+                }
+                device.type(model)
+            }
+            val squashed = ArrayList<Op>()
+            for (op in device.sent) {
+                val combined = squashed.lastOrNull()?.let { Ops.squash(it, op) }
+                if (combined != null) squashed[squashed.lastIndex] = combined else squashed += op
+            }
+            assertTrue(squashed.size <= device.sent.size)
+            val replayed = squashed.shuffled(random).fold(EntityState.Empty) { state, op -> state.apply(op) }
+            assertEquals(device.state, replayed, "fewer ops, same state")
+            // A replica that already merged some of the original ops gets the same result from the squashed ones.
+            val mixed = (device.sent.take(device.sent.size / 2) + squashed).shuffled(random).fold(EntityState.Empty) { state, op -> state.apply(op) }
+            assertEquals(device.state, mixed)
+        }
+    }
+
+    @Test
+    fun onlyOpsThatReallyContinueEachOtherAreSquashed() {
+        val device = Device(alice)
+        val (a) = device.type("ab")
+        val (b) = device.type("abc")
+        assertEquals(Change.TextInsert("notes", 0, null, "abc"), Ops.squash(a, b)?.change)
+        assertEquals(b.id, Ops.squash(a, b)?.id)
+        assertEquals(null, Ops.squash(b, a), "only in the order they were made")
+        val (c) = device.type("xabc")
+        assertEquals(null, Ops.squash(b, c), "typed somewhere else")
+        val (d) = device.type("xab")
+        val (e) = device.type("xa")
+        assertEquals(listOf(TextSpan(alice, 1, 2)), (Ops.squash(d, e)?.change as Change.TextRemove).spans.sortedBy { it.start }.let { spans ->
+            // c then b were removed: numbers 2 and 1.
+            listOf(TextSpan(alice, spans.first().start, spans.sumOf { it.length }))
+        })
+        assertEquals(null, Ops.squash(c, d), "an insert and a removal stay two ops")
+        val other = Ops.insertText(device.clock.now(), EntityKey("cards", "other"), "notes", 0, "z", null)
+        assertEquals(null, Ops.squash(e, other), "different entities")
+        val title = Ops.assign(device.clock.now(), key, "title", Value.Text("t"))
+        assertEquals(null, Ops.squash(title, Ops.assign(device.clock.now(), key, "title", Value.Text("u"))), "other kinds of op are left alone")
+    }
+
+    @Test
     fun theContentOfDeletedTextIsNotKept() {
         val device = Device(alice)
         device.type("Dear diary, a secret. The end.")

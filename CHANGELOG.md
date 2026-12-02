@@ -34,6 +34,7 @@ First version. Nothing has been published yet.
   default, `WEFT_LOG_RETENTION_HOURS`). A new replica, or one away for longer than that, starts
   from the snapshot; its unsent edits are kept. `SyncStore.applySnapshot` and
   `Transport.snapshot` are new.
+- Text keystrokes that continue each other are joined into one op before upload (`Ops.squash`).
 - Doubles are now bit-exact in JSON on every platform (they travel as their IEEE 754 bits);
   extreme values previously could change in the last bit on Wasm.
 - Demo task board for Android, Desktop and the browser (experimental), and benchmarks.

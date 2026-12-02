@@ -79,6 +79,12 @@ public class MemoryStore(
     /** State built only from ops the server has stored. */
     private var confirmed = CrdtTable()
     private var pendingOps = LinkedHashMap<Hlc, Op>()
+
+    /** The newest pending op, which a following op may be combined with. */
+    private var lastPending: Op? = null
+
+    /** The newest op ever handed out for upload. Ops up to here may be on the wire and must not change. */
+    private var sentThrough: Hlc? = null
     private var rejectedOps = ArrayList<RejectedOp>()
     private var serverCursor = 0L
 
@@ -107,8 +113,15 @@ public class MemoryStore(
         if (scope.ops.isEmpty()) return@locked emptyList()
         for (op in scope.ops) {
             val result = table.apply(op)
-            pendingOps[op.id] = op
-            record(OpLogEntry(op, OpSource.Local, OpStatus.Pending, result.decision, result.winner))
+            // A keystroke that continues the previous one joins it, unless that one may be in flight.
+            val tail = lastPending?.takeIf { pendingOps.containsKey(it.id) && sentThrough.let { sent -> sent == null || it.id > sent } }
+            val queued = tail?.let { Ops.squash(it, op) }?.also { combined ->
+                pendingOps.remove(tail.id)
+                log.removeAll { it.source == OpSource.Local && it.op.id == tail.id }
+                pendingOps[combined.id] = combined
+            } ?: op.also { pendingOps[op.id] = op }
+            lastPending = queued
+            record(OpLogEntry(queued, OpSource.Local, OpStatus.Pending, result.decision, result.winner))
         }
         commit()
         scope.ops.toList()
@@ -137,7 +150,12 @@ public class MemoryStore(
 
     override suspend fun cursor(): Long = locked { serverCursor }
 
-    override suspend fun pending(limit: Int): List<Op> = locked { pendingOps.values.take(limit) }
+    override suspend fun pending(limit: Int): List<Op> = locked {
+        pendingOps.values.take(limit).also { batch ->
+            val newest = batch.lastOrNull()?.id
+            if (newest != null && sentThrough.let { it == null || newest > it }) sentThrough = newest
+        }
+    }
 
     override suspend fun acknowledge(acked: Collection<Hlc>, rejected: Collection<RejectedOp>): Unit = locked {
         var changed = false
@@ -210,6 +228,8 @@ public class MemoryStore(
             clock = HlcClock(saved.node, wallClock, maxDriftMillis, initial = saved.lastHlc)
             confirmed = CrdtTable(saved.entities.associate { it.key to it.state })
             pendingOps = saved.pending.associateByTo(LinkedHashMap()) { it.id }
+            // Anything pending before a restart may already have been sent.
+            sentThrough = saved.pending.maxOfOrNull { it.id }
             table = CrdtTable(confirmed.snapshot()).apply { applyAll(saved.pending) }
             rejectedOps = ArrayList(saved.rejected)
             serverCursor = saved.cursor

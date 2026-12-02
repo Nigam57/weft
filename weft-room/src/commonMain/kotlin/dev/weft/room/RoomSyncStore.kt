@@ -89,6 +89,9 @@ public class RoomSyncStore(
     private lateinit var clock: HlcClock
 
     private val log = ArrayDeque<OpLogEntry>()
+
+    /** The newest op ever handed out for upload. Ops up to here may be on the wire and must not change. */
+    private var sentThrough: Hlc? = null
     private val pendingCountState = MutableStateFlow(0)
     private val rejectedCountState = MutableStateFlow(0)
     private val recentOpsState = MutableStateFlow<List<OpLogEntry>>(emptyList())
@@ -159,7 +162,10 @@ public class RoomSyncStore(
     }
 
     override suspend fun pending(limit: Int): List<Op> = step { connection ->
-        connection.select("SELECT op FROM weft_pending ORDER BY id LIMIT ?", limit.toLong()) { WeftCodec.decodeOp(it.getBlob(0)) }
+        connection.select("SELECT op FROM weft_pending ORDER BY id LIMIT ?", limit.toLong()) { WeftCodec.decodeOp(it.getBlob(0)) }.also { batch ->
+            val newest = batch.lastOrNull()?.id
+            if (newest != null && sentThrough.let { it == null || newest > it }) sentThrough = newest
+        }
     }
 
     override suspend fun acknowledge(acked: Collection<Hlc>, rejected: Collection<RejectedOp>): Unit = step { connection ->
@@ -309,7 +315,23 @@ public class RoomSyncStore(
         }
 
         for (key in dirty) saveEntity(connection, key, confirmedStates.getValue(key), states.getValue(key))
+        // Keystrokes that continue each other are queued as one op, unless the earlier one may be in flight.
+        var tail: Op? = connection.select("SELECT op FROM weft_pending ORDER BY id DESC LIMIT 1") { WeftCodec.decodeOp(it.getBlob(0)) }
+            .firstOrNull()?.takeIf { sentThrough.let { sent -> sent == null || it.id > sent } }
+        var tailStored = tail != null
+        val queue = ArrayList<Op>(ops.size)
         for (op in ops) {
+            val combined = tail?.let { Ops.squash(it, op) }
+            if (combined != null) {
+                if (tailStored) connection.run("DELETE FROM weft_pending WHERE id = ?", tail!!.id.toString()) else queue.removeAt(queue.lastIndex)
+                log.removeAll { it.source == OpSource.Local && it.op.id == tail!!.id }
+                relabelOp(op.id, combined)
+            }
+            queue += combined ?: op
+            tail = combined ?: op
+            tailStored = false
+        }
+        for (op in queue) {
             connection.run(
                 "INSERT INTO weft_pending (id, collection, pk, op) VALUES (?, ?, ?, ?)",
                 op.id.toString(), op.collection, op.entity, WeftCodec.encodeOp(op),
@@ -399,6 +421,8 @@ public class RoomSyncStore(
                 putMeta(connection, marker, 1L)
             }
         }
+        // Anything pending before a restart may already have been sent.
+        sentThrough = connection.select("SELECT id FROM weft_pending ORDER BY id DESC LIMIT 1") { Hlc.parse(it.getText(0)) }.firstOrNull()
         tablesByName = infos.associateBy { it.table.table }
         tablesByCollection = infos.associateBy { it.table.collection }
     }
@@ -526,6 +550,12 @@ public class RoomSyncStore(
     private fun record(entry: OpLogEntry) {
         log.addLast(entry)
         while (log.size > logCapacity) log.removeFirst()
+    }
+
+    /** Makes the log line of op [id] show [op] instead, after it was combined with the one before. */
+    private fun relabelOp(id: Hlc, op: Op) {
+        val index = log.indexOfLast { it.op.id == id && it.source == OpSource.Local }
+        if (index >= 0) log[index] = log[index].copy(op = op)
     }
 
     private fun relabel(id: Hlc, status: OpStatus) {

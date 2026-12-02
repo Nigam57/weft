@@ -1,5 +1,7 @@
 package dev.weft.core
 
+import dev.weft.core.crdt.TextSpan
+import dev.weft.core.crdt.TextId
 import dev.weft.core.crdt.TextCrdt
 
 /**
@@ -70,6 +72,41 @@ public object Ops {
         if (count == 0) return null
         val spans = (current?.texts?.get(field) ?: TextCrdt.Empty).spans(index, count)
         return Op(id, key.collection, key.entity, Change.TextRemove(field, spans))
+    }
+
+    /**
+     * Combines two ops of one replica into a single op with the same effect, or returns null if
+     * they cannot be combined. [next] must have been made after [previous].
+     *
+     * Two text inserts combine when the second continues the first (the next characters, typed
+     * directly after it), and two text removals of the same field always combine. This is what
+     * turns a typed sentence into one op instead of one per keystroke. The result carries the id
+     * of [next], so a store may only replace ops that have not been sent yet.
+     */
+    public fun squash(previous: Op, next: Op): Op? {
+        if (previous.key != next.key || previous.origin != next.origin || previous.id >= next.id) return null
+        val a = previous.change
+        val b = next.change
+        return when {
+            a is Change.TextInsert && b is Change.TextInsert -> {
+                val continues = a.field == b.field && a.text.isNotEmpty() && b.start == a.start + a.text.length &&
+                    b.after == TextId(next.origin, b.start - 1)
+                if (continues) Op(next.id, next.collection, next.entity, Change.TextInsert(a.field, a.start, a.after, a.text + b.text)) else null
+            }
+            a is Change.TextRemove && b is Change.TextRemove && a.field == b.field -> {
+                val spans = ArrayList<TextSpan>(a.spans.size + b.spans.size)
+                for (span in a.spans + b.spans) {
+                    val last = spans.lastOrNull()
+                    if (last != null && last.node == span.node && last.start + last.length == span.start && span.length > 0 && last.length > 0) {
+                        spans[spans.lastIndex] = TextSpan(last.node, last.start, last.length + span.length)
+                    } else {
+                        spans += span
+                    }
+                }
+                Op(next.id, next.collection, next.entity, Change.TextRemove(a.field, spans))
+            }
+            else -> null
+        }
     }
 
     /**
