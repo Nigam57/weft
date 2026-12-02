@@ -52,11 +52,20 @@ public data class SyncConfig(
      * request instead of one request per keystroke.
      */
     public val pushDebounce: Duration = 50.milliseconds,
+    /**
+     * Whether a replica that has never synced starts from the server's snapshot instead of
+     * replaying its whole log. A replica whose cursor is older than the server's log always
+     * uses the snapshot, whatever this says.
+     */
+    public val snapshotBootstrap: Boolean = true,
+    /** Entities per snapshot request. */
+    public val snapshotPageSize: Int = 500,
 ) {
     init {
         require(pushBatchSize in 1..WeftProtocol.MAX_BATCH) { "pushBatchSize must be within 1..${WeftProtocol.MAX_BATCH}" }
         require(pullBatchSize in 1..WeftProtocol.MAX_BATCH) { "pullBatchSize must be within 1..${WeftProtocol.MAX_BATCH}" }
         require(pollInterval.isPositive()) { "pollInterval must be positive" }
+        require(snapshotPageSize >= 1) { "snapshotPageSize must be at least 1" }
     }
 }
 

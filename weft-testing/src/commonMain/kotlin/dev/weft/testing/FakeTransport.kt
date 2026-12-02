@@ -1,5 +1,7 @@
 package dev.weft.testing
 
+import dev.weft.core.EntityKey
+import dev.weft.core.protocol.SnapshotResponse
 import dev.weft.core.NodeId
 import dev.weft.core.protocol.LiveFrame
 import dev.weft.core.protocol.PullResponse
@@ -79,12 +81,17 @@ public class FakeTransport(
     private val server: FakeServer,
     public val link: NetworkLink = NetworkLink(),
     private val liveEnabled: Boolean = true,
+    /** False imitates a server without snapshots: [snapshot] returns null. */
+    public var snapshotsEnabled: Boolean = true,
 ) : Transport {
 
     override suspend fun push(request: PushRequest): PushResponse = link.exchange(isPush = true) { server.push(request) }
 
     override suspend fun pull(cursor: Long, limit: Int, exclude: NodeId?): PullResponse =
         link.exchange(isPush = false) { server.pull(cursor, limit, exclude) }
+
+    override suspend fun snapshot(after: EntityKey?, limit: Int): SnapshotResponse? =
+        if (snapshotsEnabled) link.exchange(isPush = false) { server.snapshotPage(after, limit) } else null
 
     override fun live(node: NodeId, cursor: Long): Flow<LiveFrame.Ops>? {
         if (!liveEnabled) return null

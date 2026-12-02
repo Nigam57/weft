@@ -193,7 +193,7 @@ class ConvergenceSuiteTest {
 
     @Test
     fun aReplicaThatWasOfflineForTheWholeHistoryCatchesUpInPages() = runTest {
-        val harness = SyncHarness.inMemory(replicas = 2, config = dev.weft.engine.SyncConfig(pushBatchSize = 7, pullBatchSize = 5))
+        val harness = SyncHarness.inMemory(replicas = 2, config = dev.weft.engine.SyncConfig(pushBatchSize = 7, pullBatchSize = 5, snapshotBootstrap = false))
         harness[1].link.partitioned = true
         repeat(60) { i -> harness[0].store.write { set(EntityKey("cards", "bulk-$i"), "title", "card $i") } }
         harness.settle()

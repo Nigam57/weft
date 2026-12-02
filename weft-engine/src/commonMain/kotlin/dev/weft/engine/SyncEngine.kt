@@ -1,5 +1,7 @@
 package dev.weft.engine
 
+import dev.weft.core.protocol.WeftProtocol
+import dev.weft.core.EntityKey
 import dev.weft.core.NodeId
 import dev.weft.core.WallClock
 import dev.weft.core.protocol.PushRequest
@@ -192,9 +194,19 @@ public class SyncEngine(
 
     private suspend fun pullAll(node: NodeId): Int {
         var pulled = 0
+        // A replica that has never synced takes the merged state rather than the whole history.
+        if (config.snapshotBootstrap && store.cursor() == WeftProtocol.START_CURSOR) pulled += mergeSnapshot() ?: 0
         while (true) {
             val cursor = store.cursor()
             val page = transport.pull(cursor, config.pullBatchSize, exclude = node)
+            if (page.snapshotRequired) {
+                // This replica was away for longer than the server keeps ops. Nothing is lost:
+                // the snapshot contains everything those ops did, and merging it keeps local edits.
+                pulled += mergeSnapshot()
+                    ?: throw TransportException("The server no longer has the ops after $cursor and offers no snapshot", retryable = false)
+                if (store.cursor() <= cursor) throw TransportException("The server's snapshot is older than cursor $cursor", retryable = false)
+                continue
+            }
             if (page.nextCursor < cursor) throw TransportException("Server cursor went backwards: ${page.nextCursor} < $cursor", retryable = false)
             store.applyRemote(page.ops.map { it.op }, page.nextCursor)
             pulled += page.ops.size
@@ -202,6 +214,25 @@ public class SyncEngine(
             if (page.ops.isEmpty() && page.nextCursor == cursor) throw TransportException("Server reported more ops but sent none", retryable = false)
         }
         return pulled
+    }
+
+    /** Merges the server's whole state, page by page. Returns the number of entities, or null if there are no snapshots. */
+    private suspend fun mergeSnapshot(): Int? {
+        var after: EntityKey? = null
+        var cursor = -1L
+        var entities = 0
+        while (true) {
+            val page = transport.snapshot(after, config.snapshotPageSize) ?: return null
+            // Pages are read one after another while the server keeps accepting ops. Each page
+            // holds at least everything up to its own cursor, so the first cursor is the safe one.
+            if (cursor < 0) cursor = page.cursor
+            store.applySnapshot(page.entities)
+            entities += page.entities.size
+            after = page.next ?: break
+        }
+        // Only now move the cursor: a crash before this point simply merges the snapshot again.
+        store.applyRemote(emptyList(), cursor)
+        return entities
     }
 
     private class WentOffline : Exception()

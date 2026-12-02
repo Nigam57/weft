@@ -202,7 +202,8 @@ class SyncEngineTest {
 
     @Test
     fun pendingEntitiesAndTheOpLogReflectUploadState() = runTest {
-        val harness = SyncHarness.inMemory(replicas = 2)
+        // Replaying the log, rather than starting from a snapshot, is what shows single ops arriving.
+        val harness = SyncHarness.inMemory(replicas = 2, config = SyncConfig(snapshotBootstrap = false))
         val store = harness[0].store
         store.write { set(card, "title", "a") }
         assertEquals(setOf(card), store.pendingEntities.first())

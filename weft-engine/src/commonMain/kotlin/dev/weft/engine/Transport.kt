@@ -1,5 +1,7 @@
 package dev.weft.engine
 
+import dev.weft.core.EntityKey
+import dev.weft.core.protocol.SnapshotResponse
 import dev.weft.core.NodeId
 import dev.weft.core.protocol.LiveFrame
 import dev.weft.core.protocol.PullResponse
@@ -32,6 +34,13 @@ public interface Transport {
      * falls back to pull and reconnects.
      */
     public fun live(node: NodeId, cursor: Long): Flow<LiveFrame.Ops>? = null
+
+    /**
+     * Downloads up to [limit] entities of the server's merged state, in key order, starting
+     * after the key [after] (null for the first page). Returns null if this transport or its
+     * server has no snapshots; the engine then replays the log from the start instead.
+     */
+    public suspend fun snapshot(after: EntityKey?, limit: Int): SnapshotResponse? = null
 }
 
 /**
@@ -44,4 +53,6 @@ public class TransportException(
     message: String,
     public val retryable: Boolean = true,
     cause: Throwable? = null,
+    /** The HTTP status the server answered with, if it answered at all. */
+    public val status: Int? = null,
 ) : Exception(message, cause)

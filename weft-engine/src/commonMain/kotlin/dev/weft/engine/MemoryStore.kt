@@ -1,5 +1,6 @@
 package dev.weft.engine
 
+import dev.weft.core.protocol.EntitySnapshot
 import dev.weft.core.CrdtTable
 import dev.weft.core.DeletePolicy
 import dev.weft.core.EntityKey
@@ -176,6 +177,16 @@ public class MemoryStore(
             }
         }
         if (cursor > serverCursor) serverCursor = cursor
+        commit()
+    }
+
+    override suspend fun applySnapshot(entities: List<EntitySnapshot>): Unit = locked {
+        if (entities.isEmpty()) return@locked
+        for ((key, state) in entities) {
+            for (stamp in listOfNotNull(state.updatedAt, state.deletion?.stamp)) if (clock.accepts(stamp)) clock.observe(stamp)
+            confirmed.merge(key, state)
+            table.merge(key, state)
+        }
         commit()
     }
 

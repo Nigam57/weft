@@ -188,19 +188,42 @@ sequenceDiagram
     S-->>B: WebSocket: new ops after B's cursor
     A->>S: GET /v1/ops?since=cursor
     S-->>A: ops from other devices, next cursor
+    Note over B: new, or away for a month
+    B->>S: GET /v1/snapshot
+    S-->>B: merged state of every row, and a cursor
 ```
 
-The server keeps an append-only log and gives each accepted op the next **sequence number**. A
-device remembers the last number it has applied: its **cursor**.
+The server keeps a log and gives each accepted op the next **sequence number**. A device
+remembers the last number it has applied: its **cursor**.
 
 - **Push** uploads the device's pending ops in batches. An op the server already has is
   acknowledged again and not stored twice, so a retry after a lost reply is always safe.
 - **Pull** asks for everything after the cursor, a page at a time.
 - **Live**: a WebSocket streams new ops as they are stored.
+- **Snapshot** downloads the merged state of every row instead of the ops that led to it.
 
 One round of sync is "push everything, then pull to the end". Both halves can be repeated at any
 point, which is why the engine has no recovery logic beyond "try the round again", with
 exponential backoff and jitter. While the device reports no network it simply waits.
+
+### The log does not grow for ever
+
+Besides the log, the server keeps the **merged state** of every row, updated in the same
+transaction that stores an op. That state is everything the ops add up to, so old ops are
+redundant, and the server drops them after a retention period (thirty days by default).
+
+Two kinds of device need more than the log can give: a brand-new one, and one that was away for
+longer than the retention. Both get a snapshot of the state, page by page, and then carry on
+pulling ops from the snapshot's cursor. A snapshot is merged, not installed: the device keeps
+its own unsent edits, and they are pushed as usual. Nothing is lost by being away too long; it is
+only a different download.
+
+This works because merging is idempotent. A snapshot may overlap with what the device already
+has, pages may be read while new ops arrive, and a device may push an op again after the server
+has dropped it from the log. Each of those merges the same information twice, which changes
+nothing.
+
+So a first sync costs time in proportion to the amount of data, not to how often it was edited.
 
 ### Local state: confirmed and pending
 
@@ -235,8 +258,9 @@ Weft makes choices that are right for many apps and wrong for some.
   dropped, but the numbering of deleted stretches and the op for every keystroke are kept, so a
   field that is edited for years keeps growing slowly. `docs/BENCHMARKS.md` has the numbers.
 - **Time decides.** Within the drift tolerance, a device with a fast clock wins ties.
-- **History grows.** The server keeps every op, and OR-Sets and text fields remember what was removed. Compaction is
-  on the roadmap; `docs/BENCHMARKS.md` shows the growth.
+- **Tombstones stay.** The server drops old ops, but deleted rows, removed set elements and the
+  numbering of deleted text are remembered for ever, on devices and on the server, because
+  dropping them safely needs proof that every device has seen the delete.
 - **A server is required.** Devices sync through it, not directly with each other.
 - **No per-user permissions yet.** Everyone with a token shares one data set.
 - **Schema changes need care.** Adding a nullable column is safe. Renames and type changes are

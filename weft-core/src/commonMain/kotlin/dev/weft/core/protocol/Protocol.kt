@@ -1,5 +1,7 @@
 package dev.weft.core.protocol
 
+import dev.weft.core.EntityKey
+import dev.weft.core.EntityState
 import dev.weft.core.Hlc
 import dev.weft.core.NodeId
 import dev.weft.core.Op
@@ -13,6 +15,9 @@ import kotlinx.serialization.Serializable
  * strictly increasing sequence. A client remembers the last sequence number it has applied (its
  * *cursor*) and asks for everything after it. Pushing is idempotent: an op the server already has
  * is acknowledged again and not stored twice.
+ *
+ * The server also keeps the merged state of every entity and may drop old ops from its log. A new
+ * replica, or one whose cursor is older than the log, starts from a snapshot of that state.
  */
 public object WeftProtocol {
     /** Current protocol version, sent in every request. */
@@ -84,6 +89,38 @@ public data class PullResponse(
     @SerialName("c") public val nextCursor: Long,
     /** True if more ops were available than fit in this page. */
     @SerialName("m") public val hasMore: Boolean,
+    /**
+     * True if the server no longer keeps the ops after the requested cursor. The page is empty;
+     * the client must merge a snapshot (see [SnapshotResponse]) and continue from its cursor.
+     */
+    @SerialName("r") public val snapshotRequired: Boolean = false,
+)
+
+/** The merged state of one entity, as the server holds it. */
+@Serializable
+public data class EntitySnapshot(
+    @SerialName("k") public val key: EntityKey,
+    @SerialName("s") public val state: EntityState,
+)
+
+/**
+ * A page of the server's merged state, in key order.
+ *
+ * A snapshot is state, not history: merging it has the same effect as applying every op the
+ * server has ever accepted, however many that was. Merging is idempotent, so it is safe to merge
+ * a snapshot into a replica that already has data, and to do it again after a failure.
+ */
+@Serializable
+public data class SnapshotResponse(
+    @SerialName("e") public val entities: List<EntitySnapshot>,
+    /**
+     * The server's sequence number when this page was read. Everything up to it is contained in
+     * the snapshot. A client that reads several pages continues pulling from the cursor of the
+     * *first* page: later pages can only contain more, never less.
+     */
+    @SerialName("c") public val cursor: Long,
+    /** The key to pass as `after` for the next page, or null if this was the last page. */
+    @SerialName("n") public val next: EntityKey? = null,
 )
 
 /** An error body returned with a non-2xx HTTP status. */

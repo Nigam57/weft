@@ -1,5 +1,6 @@
 package dev.weft.server
 
+import dev.weft.core.protocol.SnapshotResponse
 import dev.weft.core.EntityKey
 import dev.weft.core.Hlc
 import dev.weft.core.NodeId
@@ -327,5 +328,130 @@ class ServerTest {
         assertEquals(listOf("q3", "urgent"), merged.strings("labels"))
         assertEquals(running.log.size(), running.log.read(0, 1000).ops.map { it.op.id }.toSet().size.toLong())
         phoneEngine.stop(); laptopEngine.stop()
+    }
+
+    // --- Merged state, snapshots and trimming the log ------------------------------------------
+
+    private suspend fun snapshot(url: String, query: String = ""): SnapshotResponse {
+        val response = http.get("$url/v1/snapshot$query") { header("Authorization", "Bearer $token") }
+        assertEquals(HttpStatusCode.OK, response.status, response.bodyAsText())
+        return WeftCodec.json.decodeFromString(SnapshotResponse.serializer(), response.bodyAsText())
+    }
+
+    @Test
+    fun theSnapshotIsTheMergedStateInPages(): Unit = runBlocking {
+        val running = start()
+        val card = EntityKey("cards", "c1")
+        push(running.url, List(7) { op(alice, it) })
+        push(running.url, listOf(Ops.increment(Hlc(now, 50, alice), card, "votes", 3, null), Ops.assign(Hlc(now, 51, alice), card, "title", Value.Text("old"))))
+        push(running.url, listOf(Ops.increment(Hlc(now, 52, bob), card, "votes", 2, null), Ops.assign(Hlc(now + 1, 0, bob), card, "title", Value.Text("new"))), node = bob)
+
+        val first = snapshot(running.url, "?limit=5")
+        assertEquals(5, first.entities.size)
+        assertEquals(11L, first.cursor)
+        val next = assertNotNull(first.next)
+        val second = snapshot(running.url, "?limit=5&afterCollection=${next.collection}&afterEntity=${next.entity}")
+        assertEquals(3, second.entities.size)
+        assertEquals(null, second.next)
+        val all = (first.entities + second.entities).associate { it.key to it.state }
+        assertEquals(all.keys.sorted(), (first.entities + second.entities).map { it.key }, "pages are in key order and do not overlap")
+        assertEquals(5L, all.getValue(card).counter("votes"))
+        assertEquals(Value.Text("new"), all.getValue(card).field("title"))
+
+        assertEquals(HttpStatusCode.Unauthorized, http.get("${running.url}/v1/snapshot").status)
+        assertEquals(HttpStatusCode.BadRequest, http.get("${running.url}/v1/snapshot?afterEntity=x&token=$token").status)
+        assertEquals(HttpStatusCode.BadRequest, http.get("${running.url}/v1/snapshot?limit=0&token=$token").status)
+    }
+
+    @Test
+    fun aTrimmedLogSendsOldCursorsToTheSnapshotAndKeepsCounting(): Unit = runBlocking {
+        val file = Files.createTempFile("weft-trim", ".db").toFile().also { it.deleteOnExit() }
+        val first = start(file.absolutePath)
+        push(first.url, List(10) { op(alice, it) })
+        assertEquals(6, first.log.trim(through = 6))
+        assertEquals(0, first.log.trim(through = 3), "already gone")
+        assertEquals(4, first.log.size())
+        assertEquals(6L, first.log.floor)
+
+        assertTrue(pull(first.url, "/v1/ops?since=0").snapshotRequired)
+        assertTrue(pull(first.url, "/v1/ops?since=5").snapshotRequired)
+        assertTrue(pull(first.url, "/v1/collections/cards/ops?since=2").snapshotRequired)
+        val recent = pull(first.url, "/v1/ops?since=6")
+        assertEquals((7L..10L).toList(), recent.ops.map { it.seq })
+        assertEquals(10, snapshot(first.url).entities.size, "the state still holds everything")
+
+        // A forgotten op that is pushed again is stored again; merging it twice changes nothing.
+        val before = snapshot(first.url).entities
+        assertEquals(PushResponse(accepted = 1, duplicates = 1, serverSeq = 11), push(first.url, listOf(op(alice, 0), op(alice, 9))))
+        assertEquals(before, snapshot(first.url).entities)
+
+        // Trim everything and restart: sequence numbers must carry on, not start again.
+        assertEquals(5, first.log.trim(through = Long.MAX_VALUE))
+        first.server.stop(50, 200); first.log.close()
+        val second = start(file.absolutePath)
+        assertEquals(0, second.log.size())
+        assertEquals(11L, second.log.floor)
+        assertEquals(11L, snapshot(second.url).cursor)
+        assertEquals(PushResponse(accepted = 1, duplicates = 0, serverSeq = 12), push(second.url, listOf(op(alice, 20))))
+        assertEquals(listOf(12L), pull(second.url, "/v1/ops?since=11").ops.map { it.seq })
+    }
+
+    @Test
+    fun opsOlderThanTheRetentionAreDroppedByAge(): Unit = runBlocking {
+        val running = start()
+        push(running.url, List(3) { op(alice, it) })
+        now += 10_000
+        push(running.url, List(3) { op(alice, 10 + it) })
+        assertEquals(3, running.log.trimOlderThan(now - 5_000))
+        assertEquals(3L, running.log.floor)
+        assertEquals(0, running.log.trimOlderThan(now - 5_000))
+        assertEquals(6, running.log.entityCount())
+    }
+
+    @Test
+    fun aDatabaseFromBeforeTheServerKeptStateIsUpgradedOnOpen(): Unit = runBlocking {
+        val file = Files.createTempFile("weft-legacy", ".db").toFile().also { it.deleteOnExit() }
+        val first = start(file.absolutePath)
+        push(first.url, List(6) { op(alice, it) })
+        val expected = snapshot(first.url)
+        first.server.stop(50, 200); first.log.close()
+        java.sql.DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { connection ->
+            connection.createStatement().use { it.execute("DROP TABLE state"); it.execute("DROP TABLE meta") }
+        }
+        val second = start(file.absolutePath)
+        assertEquals(expected, snapshot(second.url))
+    }
+
+    @Test
+    fun anEngineThatWasAwayPastTheLogResyncsThroughTheRealServer(): Unit = runBlocking {
+        val running = start(realTime = true)
+        val card = EntityKey("cards", "c1")
+        val phone = MemoryStore(NodeId("phone"))
+        val laptop = MemoryStore(NodeId("laptop"))
+        val phoneEngine = SyncEngine(phone, KtorTransport(running.url, token).also { closers += { it.close() } })
+        val laptopEngine = SyncEngine(laptop, KtorTransport(running.url, token, format = WireFormat.Json).also { closers += { it.close() } })
+
+        phone.write { set(card, "title", "v0"); editText(card, "notes", "Notes.") }
+        phoneEngine.syncOnce(); laptopEngine.syncOnce()
+        laptop.write { editText(card, "notes", "Notes. Typed offline on the laptop.") }
+        repeat(30) { i -> phone.write { set(card, "title", "v${i + 1}"); increment(card, "votes", 1) } }
+        phone.write { editText(card, "notes", "Phone first. Notes.") }
+        phoneEngine.syncOnce()
+        running.log.trim(Long.MAX_VALUE)
+
+        laptopEngine.syncOnce()
+        phoneEngine.syncOnce()
+        assertEquals(phone.snapshot(), laptop.snapshot())
+        assertEquals("v30", laptop.get(card)?.text("title"))
+        assertEquals(30L, laptop.get(card)?.counter("votes"))
+        assertEquals("Phone first. Notes. Typed offline on the laptop.", phone.get(card)?.mergedText("notes"))
+
+        // A brand-new device with a paged snapshot, in both encodings.
+        for (format in WireFormat.entries) {
+            val fresh = MemoryStore(NodeId("fresh-${format.name}"))
+            val transport = KtorTransport(running.url, token, format = format).also { closers += { it.close() } }
+            SyncEngine(fresh, transport, dev.weft.engine.SyncConfig(snapshotPageSize = 1)).syncOnce()
+            assertEquals(phone.snapshot(), fresh.snapshot(), format.name)
+        }
     }
 }

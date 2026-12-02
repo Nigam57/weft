@@ -1,5 +1,9 @@
 package dev.weft.server
 
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.delay
+import dev.weft.core.protocol.SnapshotResponse
+import dev.weft.core.EntityKey
 import dev.weft.core.HlcClock
 import dev.weft.core.NodeId
 import dev.weft.core.codec.WeftCodec
@@ -50,6 +54,10 @@ import kotlinx.serialization.SerializationStrategy
  * @property maxBatch the largest push, and the largest page a pull may ask for.
  * @property maxBodyBytes the largest request body accepted.
  * @property allowBrowserOrigins whether to answer CORS preflights, needed by the web client.
+ * @property logRetentionMillis how long an op stays in the log before it is dropped; null keeps
+ *   every op for ever. Dropping loses nothing: the server keeps the merged state, and a replica
+ *   that was away for longer simply starts again from a snapshot of it.
+ * @property trimIntervalMillis how often old ops are looked for.
  * @property now the server's wall clock; replaceable in tests.
  */
 public data class ServerConfig(
@@ -58,10 +66,19 @@ public data class ServerConfig(
     public val maxBatch: Int = WeftProtocol.MAX_BATCH,
     public val maxBodyBytes: Long = 8L * 1024 * 1024,
     public val allowBrowserOrigins: Boolean = true,
+    public val logRetentionMillis: Long? = DEFAULT_LOG_RETENTION_MILLIS,
+    public val trimIntervalMillis: Long = 60L * 60 * 1000,
     public val now: () -> Long = System::currentTimeMillis,
 ) {
     init {
         require(tokens.isNotEmpty() && tokens.none { it.isBlank() }) { "At least one non-blank token is required" }
+        require(logRetentionMillis == null || logRetentionMillis > 0) { "logRetentionMillis must be positive, or null to keep everything" }
+        require(trimIntervalMillis > 0) { "trimIntervalMillis must be positive" }
+    }
+
+    public companion object {
+        /** Thirty days. */
+        public const val DEFAULT_LOG_RETENTION_MILLIS: Long = 30L * 24 * 60 * 60 * 1000
     }
 }
 
@@ -74,6 +91,7 @@ public data class ServerConfig(
  * | `POST /v1/ops` | push a batch of ops (idempotent) |
  * | `GET /v1/ops?since=&limit=&exclude=` | pull ops after a cursor |
  * | `GET /v1/collections/{collection}/ops?since=&limit=` | pull one collection's ops |
+ * | `GET /v1/snapshot?limit=&afterCollection=&afterEntity=` | a page of the merged state |
  * | `WS /v1/live?node=&cursor=&token=` | live feed of other replicas' ops; also accepts pushes |
  *
  * HTTP bodies are JSON or CBOR, chosen by `Content-Type` and `Accept`. WebSocket frames are JSON
@@ -96,6 +114,14 @@ public fun Application.weftModule(log: OpLog, config: ServerConfig) {
         }
     }
 
+    config.logRetentionMillis?.let { retention ->
+        launch {
+            while (isActive) {
+                log.trimOlderThan(config.now() - retention)
+                delay(config.trimIntervalMillis)
+            }
+        }
+    }
     routing {
         get("/health") { call.respondText("""{"status":"ok","seq":${log.head.value}}""", ContentType.Application.Json) }
 
@@ -117,6 +143,20 @@ public fun Application.weftModule(log: OpLog, config: ServerConfig) {
             call.reply(PushResponse.serializer(), log.append(request.ops, config.now(), config.maxDriftMillis))
         }
 
+        get("/v1/snapshot") {
+            if (!call.authorized(config)) return@get call.fail(HttpStatusCode.Unauthorized, "unauthorized", "Missing or invalid token")
+            val query = call.request.queryParameters
+            val limit = query["limit"]?.let { it.toIntOrNull() ?: return@get call.fail(HttpStatusCode.BadRequest, "bad_request", "limit must be a number") }
+                ?: config.maxBatch
+            if (limit < 1) return@get call.fail(HttpStatusCode.BadRequest, "bad_request", "limit must be >= 1")
+            val collection = query["afterCollection"]
+            val entity = query["afterEntity"]
+            if ((collection == null) != (entity == null)) {
+                return@get call.fail(HttpStatusCode.BadRequest, "bad_request", "afterCollection and afterEntity go together")
+            }
+            val after = if (collection != null && entity != null) EntityKey(collection, entity) else null
+            call.reply(SnapshotResponse.serializer(), log.snapshot(after, limit.coerceAtMost(config.maxBatch)))
+        }
         get("/v1/ops") { call.pull(log, config, collection = null) }
 
         get("/v1/collections/{collection}/ops") { call.pull(log, config, collection = call.parameters["collection"]) }
@@ -148,6 +188,11 @@ public fun Application.weftModule(log: OpLog, config: ServerConfig) {
                 log.head.collectLatest { head ->
                     while (position < head) {
                         val page = log.read(position, config.maxBatch, exclude = self)
+                        if (page.snapshotRequired) {
+                            send(encodeFrame(LiveFrame.Error("resync", "The log no longer reaches back to cursor $position; pull to get a snapshot")))
+                            close(CloseReason(CloseReason.Codes.NORMAL, "resync"))
+                            break
+                        }
                         position = page.nextCursor
                         if (page.ops.isNotEmpty()) send(encodeFrame(LiveFrame.Ops(page.ops, page.nextCursor)))
                         if (!page.hasMore) break

@@ -133,7 +133,7 @@ flowchart TB
         CORE["weft-core<br/>HLC, CRDTs, ops, codec, protocol"]
         TRANSPORT["weft-transport-ktor<br/>HTTP + WebSocket"]
     end
-    SERVER["weft-server<br/>Ktor + SQLite op log"]
+    SERVER["weft-server<br/>Ktor + SQLite: op log and merged state"]
     OTHER["Other devices"]
 
     UI --> COMPOSE
@@ -188,12 +188,12 @@ Measured on one desktop machine; full tables and method in [docs/BENCHMARKS.md](
 | Merging ops in memory | about 2 million ops/s |
 | Size of one op (CBOR) | 88 bytes |
 | Editing 10 cards in a 20,000-card board | 1 KB uploaded, versus 4.3 MB for full-state sync |
-| New device, 100,000 ops, in-memory store over HTTP | 0.9 s |
-| New device, 100,000 ops, Room store | 3.9 s |
-| New device, 1,000,000 ops, Room store | about 2 minutes |
+| New device, 100,000 ops of history, in-memory store over HTTP | 0.5 s |
+| New device, 100,000 ops of history, Room store | 0.5 s |
+| New device, 1,000,000 ops of history (20,000 rows), Room store | 1.1 s |
 
-The last row is the honest weak spot: a new device replays the whole history. Server-side
-compaction and snapshots are the first item on the roadmap.
+A new device does not replay history: the server keeps the merged state and sends that. Replaying
+the same million ops took two minutes.
 
 ## How Weft compares
 
@@ -228,7 +228,8 @@ Read these before adopting it. The reasoning is in [docs/HOW_IT_WORKS.md](docs/H
   "never below zero". Enforce those on a server.
 - Last-writer-wins keeps one of two concurrent edits to the same field. For long text use
   `@SyncText`, which merges them. It is plain text only, and every keystroke is an op in the log.
-- The server keeps the full op log and new devices replay it. No compaction yet.
+- Deleted rows, removed set elements and deleted text leave small tombstones that are never
+  pruned, on devices and on the server.
 - One token grants access to one shared data set. No per-user permissions yet.
 - Synced tables need a single-column primary key, and schema changes beyond adding nullable
   columns are not handled automatically.
@@ -247,7 +248,7 @@ Read these before adopting it. The reasoning is in [docs/HOW_IT_WORKS.md](docs/H
 
 ## Roadmap
 
-Log compaction and snapshots, web hardening (IndexedDB or Room on web), iOS, schema migrations,
+Tombstone pruning, web hardening (IndexedDB or Room on web), iOS, schema migrations,
 rich text, file sync, access control and end-to-end encryption. Details in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 

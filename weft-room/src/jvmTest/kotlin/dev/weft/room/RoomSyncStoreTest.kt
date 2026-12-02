@@ -265,6 +265,52 @@ class RoomSyncStoreTest {
     }
 
     @Test
+    fun aNewDatabaseIsFilledFromTheServersSnapshotAfterTheLogWasTrimmed(): Unit = runBlocking {
+        val harness = harness(2)
+        val (writer, late) = harness.replicas
+        late.link.partitioned = true
+        writer.store.cards.insert(Card("c1", "First", votes = 2, labels = SyncSets.encode(listOf("x")), notes = "Some notes"))
+        writer.store.cards.insert(Card("c2", "Second"))
+        writer.store.cards.insert(Card("c3", "Deleted later"))
+        repeat(20) { writer.store.cards.rename("c1", "First v$it"); writer.store.cards.vote("c1", 1) }
+        writer.store.cards.delete("c3")
+        harness.settle()
+        harness.server.trim()
+
+        late.link.partitioned = false
+        harness.settle()
+        harness.assertConverged()
+        assertEquals(writer.store.cards.all(), late.store.cards.all())
+        assertEquals(Card("c1", "First v19", votes = 22, labels = """["x"]""", notes = "Some notes"), late.store.cards.get("c1"))
+        assertNull(late.store.cards.get("c3"), "a deleted row arrives as a tombstone, not as a row")
+        assertEquals(0, late.store.capture(), "rows written from a snapshot are not mistaken for local edits")
+    }
+
+    @Test
+    fun localRowEditsSurviveAResyncFromTheSnapshot(): Unit = runBlocking {
+        val harness = harness(2)
+        val (stayed, away) = harness.replicas
+        stayed.store.cards.insert(Card("c1", "Plan", notes = "Agenda."))
+        harness.settle()
+        away.link.partitioned = true
+        away.store.cards.vote("c1", 3)
+        away.store.cards.setNotes("c1", "Agenda. Bring snacks.")
+        away.store.cards.insert(Card("c2", "Made offline"))
+        repeat(10) { stayed.store.cards.rename("c1", "Plan v$it") }
+        stayed.store.cards.setNotes("c1", "Monday: Agenda.")
+        harness.settle()
+        harness.server.trim()
+
+        away.link.partitioned = false
+        harness.settle()
+        harness.assertConverged()
+        val expected = Card("c1", "Plan v9", votes = 3, notes = "Monday: Agenda. Bring snacks.")
+        assertEquals(expected, stayed.store.cards.get("c1"))
+        assertEquals(expected, away.store.cards.get("c1"))
+        assertEquals("Made offline", stayed.store.cards.get("c2")?.title)
+    }
+
+    @Test
     fun aRowIsHeldBackUntilEveryMandatoryColumnHasArrived(): Unit = runBlocking {
         val db = open()
         val store = RoomSyncStore(db, schema, VirtualClock(1_000))
@@ -375,7 +421,8 @@ class RoomSyncStoreTest {
                 val replica = harness.replicas[random.nextInt(3)]
                 val cards = replica.store.cards
                 val id = ids[random.nextInt(ids.size)]
-                when (random.nextInt(16)) {
+                when (random.nextInt(17)) {
+                    16 -> harness.server.trim(keep = random.nextInt(8))
                     14, 15 -> cards.get(id)?.let { card ->
                         val at = random.nextInt(card.notes.length + 1)
                         val cut = (at + random.nextInt(3)).coerceAtMost(card.notes.length)

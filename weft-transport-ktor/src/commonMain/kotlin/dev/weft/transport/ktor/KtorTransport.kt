@@ -1,5 +1,7 @@
 package dev.weft.transport.ktor
 
+import dev.weft.core.EntityKey
+import dev.weft.core.protocol.SnapshotResponse
 import dev.weft.core.NodeId
 import dev.weft.core.codec.WeftCodec
 import dev.weft.core.codec.WeftFormatException
@@ -80,6 +82,23 @@ public class KtorTransport(
         }
     }
 
+    override suspend fun snapshot(after: EntityKey?, limit: Int): SnapshotResponse? = try {
+        exchange(SnapshotResponse.serializer()) {
+            client.get("$base/v1/snapshot") {
+                header(HttpHeaders.Authorization, "Bearer $token")
+                header(HttpHeaders.Accept, format.contentType)
+                parameter("limit", limit)
+                if (after != null) {
+                    parameter("afterCollection", after.collection)
+                    parameter("afterEntity", after.entity)
+                }
+            }
+        }
+    } catch (e: TransportException) {
+        // A server from before snapshots existed: the engine replays the log instead.
+        if (e.status == 404) null else throw e
+    }
+
     override fun live(node: NodeId, cursor: Long): Flow<LiveFrame.Ops>? {
         if (!liveEnabled) return null
         val url = URLBuilder(base).apply {
@@ -99,6 +118,7 @@ public class KtorTransport(
                             is LiveFrame.Ops -> send(message)
                             is LiveFrame.Error -> throw TransportException(
                                 "Server closed the live channel: ${message.code}: ${message.message}",
+                                // "resync" means the log was trimmed past this cursor; the next pull fetches a snapshot.
                                 retryable = message.code != "unauthorized",
                             )
                             else -> Unit
@@ -140,7 +160,7 @@ public class KtorTransport(
             // Server errors and rate limits may pass; every other 4xx will fail the same way again.
             val status = response.status.value
             val retryable = status >= 500 || status == 408 || status == 429
-            throw TransportException("Server answered $status${detail?.let { ": ${it.code}: ${it.message}" }.orEmpty()}", retryable)
+            throw TransportException("Server answered $status${detail?.let { ": ${it.code}: ${it.message}" }.orEmpty()}", retryable, status = status)
         }
         return try {
             WeftCodec.decode(deserializer, body, format)

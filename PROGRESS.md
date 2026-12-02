@@ -3,7 +3,7 @@
 **Read this first in every session**, then `docs/DECISIONS.md` and `git log -20`. Continue from
 "Next step". Never redo finished work. Run `. .\scripts\env.ps1` before any command.
 
-## Current milestone: M9 (log compaction and snapshots)
+## Current milestone: M10 (squash text keystroke ops)
 
 ## Next step
 
@@ -43,7 +43,7 @@ green on the private repo `Nigam57/weft`).
   - [x] Text made fit for long documents: runs, no deleted content, in-place edits
   - [ ] Blob sync (now M13)
   - [ ] Multi-value register (now M12)
-- [ ] **M9** Log compaction and snapshots
+- [x] **M9** Log compaction and snapshots
 - [ ] **M10** Squash text keystroke ops
 - [ ] **M11** UI tests for notes typing and drag and drop
 - [ ] **M12** Multi-value register
@@ -67,16 +67,16 @@ green on the private repo `Nigam57/weft`).
 
 ## Test status
 
-All green as of the last commit: 128 tests, 416 executions.
+All green as of the last commit: 141 tests, 447 executions.
 Run `.\scripts\gw.ps1 allTests :weft-ksp:test :weft-server:test :demo:jvmTest`, then `python scripts\test-summary.py`.
 
 | Module | Tests | Targets |
 |---|---|---|
 | weft-core | 71 | JVM, Android host, JS, Wasm |
 | weft-engine | 17 | JVM, Android host, JS, Wasm |
-| weft-testing | 8 | JVM, Android host, JS, Wasm |
-| weft-room | 19 | JVM (needs the bundled SQLite driver) |
-| weft-server | 12 | JVM, against a real server on a local port |
+| weft-testing | 14 | JVM, Android host, JS, Wasm |
+| weft-room | 21 | JVM (needs the bundled SQLite driver) |
+| weft-server | 17 | JVM, against a real server on a local port |
 | demo | 1 | JVM, renders the UI off screen |
 
 ## Session log
@@ -90,3 +90,4 @@ Run `.\scripts\gw.ps1 allTests :weft-ksp:test :weft-server:test :demo:jvmTest`, 
 - 2026-12-02: M8 part 1 done. Collaborative text (state-based RGA) through core, engine, Room, KSP and the demo; GIF and benchmarks regenerated.
 - 2026-12-02: Pushed to the private repo `Nigam57/weft`. First CI run: Windows green, Linux failed only because `gradlew` was not executable (fixed).
 - 2026-12-02: Text CRDT reworked for long texts (decisions 50 to 54). Doubles made bit-exact in JSON (decision 55).
+- 2026-12-02: M9 done. Server keeps merged state, serves snapshots, trims its log; clients bootstrap and resync from snapshots (decisions 57 to 61).

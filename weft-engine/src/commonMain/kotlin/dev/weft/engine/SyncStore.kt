@@ -1,5 +1,6 @@
 package dev.weft.engine
 
+import dev.weft.core.protocol.EntitySnapshot
 import dev.weft.core.EntityKey
 import dev.weft.core.Hlc
 import dev.weft.core.MergeDecision
@@ -43,6 +44,13 @@ public interface SyncStore {
      * Must be idempotent: applying the same ops again, or an older cursor, changes nothing.
      */
     public suspend fun applyRemote(ops: List<Op>, cursor: Long)
+
+    /**
+     * Merges entity states from a server snapshot, in one atomic step. The states count as
+     * confirmed by the server. Must be idempotent, and must keep local ops that are still
+     * pending: a snapshot is merged into what the replica has, it does not replace it.
+     */
+    public suspend fun applySnapshot(entities: List<EntitySnapshot>)
 
     /** Number of local ops waiting to be uploaded. Emits the current value first. */
     public val pendingCount: Flow<Int>

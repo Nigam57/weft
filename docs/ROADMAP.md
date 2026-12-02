@@ -4,12 +4,13 @@ What exists today is in the README. This is what does not exist yet, roughly in 
 
 ## Next
 
-### Log compaction and snapshots
-The server keeps every op and a new device replays all of them (see `BENCHMARKS.md`). Plan:
-- the server materializes state and serves a snapshot plus the ops after it;
-- superseded last-writer-wins ops are dropped from the log;
-- OR-Set tombstones are pruned once every known device has acknowledged past them (causal
-  stability), with an expiry for devices that never return.
+### Tombstone pruning
+The server keeps merged state, serves snapshots and drops old ops (see `HOW_IT_WORKS.md`), so
+neither its database nor a first sync grows with history any more. What still accumulates is
+tombstones: deleted rows, removed OR-Set tags, and the numbering of deleted text. Pruning them
+safely needs causal stability: proof that every device has seen the delete, with an expiry for
+devices that never return (which must then start again from a snapshot and lose unsent edits
+that refer to pruned data).
 
 ### Web hardening
 The browser target works and is marked experimental.

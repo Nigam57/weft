@@ -1,5 +1,6 @@
 package dev.weft.benchmarks
 
+import dev.weft.engine.SyncConfig
 import androidx.room3.Room
 import dev.weft.core.CrdtTable
 import dev.weft.core.EntityKey
@@ -188,43 +189,72 @@ fun main(args: Array<String>): Unit = runBlocking {
     // --- 5. Cold start --------------------------------------------------------------------------
     report.line("## Cold-start sync")
     report.line()
-    report.line("A brand-new device pulls the whole history and builds its local state. \"In process\" isolates Weft's own cost " +
-        "(decode, merge, store) by calling the server directly; \"HTTP\" adds a real `weft-server` on localhost with its SQLite log, Ktor and CBOR.")
+    report.line("A brand-new device catches up with everything that ever happened. \"Replaying the log\" downloads and merges every op, " +
+        "which is what Weft did before the server kept merged state and what it still does against a server without snapshots. " +
+        "\"From a snapshot\" downloads the merged state of each entity instead, which is the default. \"In process\" isolates Weft's own " +
+        "cost (decode, merge, store) by calling the server directly; \"HTTP\" adds a real `weft-server` on localhost with SQLite, Ktor and CBOR.")
     report.line()
     val coldRows = ArrayList<List<String>>()
-    suspend fun cold(label: String, n: Int, runs: Int, store: () -> Pair<SyncStore, () -> Unit>, engineFor: (SyncStore) -> SyncEngine) {
+    val replay = SyncConfig(snapshotBootstrap = false)
+    suspend fun cold(runs: Int, store: () -> Pair<SyncStore, () -> Unit>, engineFor: (SyncStore) -> SyncEngine): Long {
         val times = List(runs) {
             val (replica, close) = store()
             val nanos = measureNanoTime { runBlocking { engineFor(replica).syncOnce() } }
             close()
             nanos
         }.sorted()
-        val nanos = times[times.size / 2]
-        coldRows += listOf(label, n.grouped(), nanos.millis(), "${n.toLong().perSecond(nanos)} ops/s")
+        return times[times.size / 2]
+    }
+    fun row(label: String, n: Int, entities: Int, replayNanos: Long, snapshotNanos: Long) {
+        coldRows += listOf(label, n.grouped(), entities.grouped(), replayNanos.millis(), snapshotNanos.millis(),
+            String.format(Locale.US, "%.1fx", replayNanos.toDouble() / snapshotNanos))
     }
     for (n in sizes) {
         val server = FakeServer()
         byPrefix.getValue(n).chunked(1000).forEach { server.push(PushRequest(node = writer, ops = it)) }
-        cold("In-memory store, in process", n, if (n >= 1_000_000) 1 else 3, { MemoryStore(NodeId("fresh")) to {} }) { SyncEngine(it, FakeTransport(server)) }
+        val entities = server.snapshot().size
+        val runs = if (n >= 1_000_000) 1 else 3
+        val memory = { MemoryStore(NodeId("fresh")) as SyncStore to {} }
+        row("In-memory store, in process", n, entities,
+            cold(runs, memory) { SyncEngine(it, FakeTransport(server), replay) }, cold(runs, memory) { SyncEngine(it, FakeTransport(server)) })
         var index = 0
-        cold("Room store (SQLite file), in process", n, 1, {
+        val room = {
             val file = File(temp, "cold-$n-${index++}.db")
             val database = Room.databaseBuilder<BoardDatabase>(file.absolutePath).buildBoardDatabase()
-            RoomSyncStore(database, BoardSchema, newNode = { NodeId("fresh") }) to { database.close() }
-        }) { SyncEngine(it, FakeTransport(server)) }
+            RoomSyncStore(database, BoardSchema, newNode = { NodeId("fresh") }) as SyncStore to { database.close() }
+        }
+        row("Room store (SQLite file), in process", n, entities,
+            cold(1, room) { SyncEngine(it, FakeTransport(server), replay) }, cold(1, room) { SyncEngine(it, FakeTransport(server)) })
     }
+    val serverRows = ArrayList<List<String>>()
     run {
         val n = sizes[minOf(1, sizes.lastIndex)]
-        val log = OpLog(File(temp, "server.db").absolutePath)
+        val file = File(temp, "server.db")
+        val log = OpLog(file.absolutePath)
         val server = startWeftServer(log, ServerConfig(setOf("bench")), port = 0, host = "127.0.0.1")
         val url = "http://127.0.0.1:" + server.engine.resolvedConnectors().first().port
         val transport = KtorTransport(url, "bench")
         val pushNanos = measureNanoTime { byPrefix.getValue(n).chunked(1000).forEach { transport.push(PushRequest(node = writer, ops = it)) } }
-        coldRows += listOf("Upload over HTTP to weft-server", n.grouped(), pushNanos.millis(), "${n.toLong().perSecond(pushNanos)} ops/s")
-        cold("In-memory store, over HTTP from weft-server", n, 3, { MemoryStore(NodeId("fresh")) to {} }) { SyncEngine(it, transport) }
+        val memory = { MemoryStore(NodeId("fresh")) as SyncStore to {} }
+        row("In-memory store, over HTTP from weft-server", n, log.entityCount().toInt(),
+            cold(3, memory) { SyncEngine(it, transport, replay) }, cold(3, memory) { SyncEngine(it, transport) })
+
+        fun vacuumedSize(): Long {
+            java.sql.DriverManager.getConnection("jdbc:sqlite:${file.absolutePath}").use { c -> c.createStatement().use { it.execute("VACUUM"); it.execute("PRAGMA wal_checkpoint(TRUNCATE)") } }
+            return file.length()
+        }
+        serverRows += listOf("Upload of ${n.grouped()} ops over HTTP (the server stores each op and merges it into its state)",
+            pushNanos.millis() + ", " + n.toLong().perSecond(pushNanos) + " ops/s")
+        serverRows += listOf("Server database with the full log", bytes(vacuumedSize()))
+        val dropped = log.trim(Long.MAX_VALUE)
+        serverRows += listOf("Server database after dropping all ${dropped.grouped()} ops from the log (${log.entityCount().grouped()} entities of state remain)",
+            bytes(vacuumedSize()))
         transport.close(); server.stop(50, 200); log.close()
     }
-    report.table(listOf("Scenario", "Ops", "Time", "Throughput"), coldRows)
+    report.table(listOf("Scenario", "Ops in history", "Entities", "Replaying the log", "From a snapshot", "Faster by"), coldRows)
+    report.line("The server side of the same data:")
+    report.line()
+    report.table(listOf("Measurement", "Result"), serverRows)
 
     // --- 6. Collaborative text ---------------------------------------------------------------
     report.line("## Collaborative text")
@@ -308,8 +338,8 @@ fun main(args: Array<String>): Unit = runBlocking {
     report.line()
     report.line("- Merging is cheap: the in-memory merge handles on the order of a million ops per second, so sync cost is dominated by storage and network, not by CRDT logic.")
     report.line("- Delivery order does not matter for correctness. Random order was about a quarter slower here, from cache misses rather than extra work.")
-    report.line("- The Room store is one to two orders of magnitude slower than memory: every batch is a durable SQLite transaction that reads and rewrites each touched row's CRDT state and the app's own row. It slows further as rows accumulate history (a million ops over 20,000 cards took about two minutes). Room timings are a single cold run each, so they include JIT warm-up.")
-    report.line("- Cold start replays the full history. For long-lived data sets that is the cost to fix first: server-side compaction and snapshots are at the top of the roadmap.")
+    report.line("- The Room store is one to two orders of magnitude slower than memory: every batch is a durable SQLite transaction that reads and rewrites each touched row's CRDT state and the app's own row. Room timings are a single cold run each, so they include JIT warm-up.")
+    report.line("- A new device no longer pays for history. Starting from a snapshot costs time in proportion to the number of entities, so the gain grows with how often each entity was edited: nothing for data written once, large for a long-lived data set. The server can also drop old ops, so its database stops growing with every edit ever made.")
     report.line("- A delta is proportional to what changed, not to how much data exists. That is the whole point of op-based sync.")
     report.line("- Collaborative text stays close to the size of the text. In this deliberately choppy workload (a correction every ten keystrokes, a cursor jump every twenty) the stored state is about 7 bytes per visible character; text typed straight through is one run and costs little more than its own bytes. A keystroke costs tens of microseconds in memory at 15,000 characters and about 0.2 ms at 75,000, because the visible text is updated in place; that cost still grows with the length of the field. Through Room a keystroke is 1.5 to 3 ms up to 100,000 characters, dominated by the SQLite transaction, and about 11 ms at 500,000, where rewriting the whole column and state on every keystroke starts to show. The op log is the larger cost: every keystroke is an op of about 80 bytes.")
 

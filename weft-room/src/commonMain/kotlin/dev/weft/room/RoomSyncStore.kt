@@ -1,5 +1,6 @@
 package dev.weft.room
 
+import dev.weft.core.protocol.EntitySnapshot
 import androidx.room3.PooledConnection
 import androidx.room3.RoomDatabase
 import androidx.room3.immediateTransaction
@@ -223,6 +224,22 @@ public class RoomSyncStore(
             }
         }
         if (cursor > readCursor(connection)) putMeta(connection, META_CURSOR, cursor)
+        saveClock(connection)
+    }
+
+    override suspend fun applySnapshot(entities: List<EntitySnapshot>): Unit = step { connection ->
+        if (entities.isEmpty()) return@step
+        // Local changes made before this point must be stamped before the server's state is merged.
+        captureLocal(connection)
+        applying(connection) {
+            for ((key, remote) in entities) {
+                val (confirmed, state) = loadEntity(connection, key) ?: (EntityState.Empty to EntityState.Empty)
+                for (stamp in listOfNotNull(remote.updatedAt, remote.deletion?.stamp)) if (clock.accepts(stamp)) clock.observe(stamp)
+                val merged = state.merge(remote)
+                saveEntity(connection, key, confirmed.merge(remote), merged)
+                if (merged != state) tablesByCollection[key.collection]?.let { materialize(connection, it, key.entity, merged) }
+            }
+        }
         saveClock(connection)
     }
 

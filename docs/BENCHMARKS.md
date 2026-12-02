@@ -12,16 +12,16 @@ Merging ops into in-memory CRDT state (`CrdtTable.apply`), and merging two whole
 
 | Operation | Input | Time | Throughput |
 |---|---:|---:|---:|
-| Apply ops in order | 100,000 ops | 45 ms | 2,217,654 ops/s |
-| Apply ops in random order | 100,000 ops | 67 ms | 1,485,922 ops/s |
-| Merge two replicas' states | 18,320 entities | 32 ms | 576,256 entities/s |
+| Apply ops in order | 100,000 ops | 47 ms | 2,145,255 ops/s |
+| Apply ops in random order | 100,000 ops | 61 ms | 1,643,569 ops/s |
+| Merge two replicas' states | 18,320 entities | 39 ms | 467,946 entities/s |
 
 ## Encoding
 
 | Format | Size per op | Encode | Decode |
 |---|---:|---:|---:|
-| Json | 118.3 B | 1,678,171 ops/s | 1,376,341 ops/s |
-| Cbor | 88.2 B | 972,545 ops/s | 1,193,238 ops/s |
+| Json | 118.3 B | 1,804,383 ops/s | 1,209,781 ops/s |
+| Cbor | 88.2 B | 721,668 ops/s | 1,118,019 ops/s |
 
 ## Op-log size growth
 
@@ -46,18 +46,25 @@ A device holding 19,852 cards changes a few of them and syncs. Weft uploads only
 
 ## Cold-start sync
 
-A brand-new device pulls the whole history and builds its local state. "In process" isolates Weft's own cost (decode, merge, store) by calling the server directly; "HTTP" adds a real `weft-server` on localhost with its SQLite log, Ktor and CBOR.
+A brand-new device catches up with everything that ever happened. "Replaying the log" downloads and merges every op, which is what Weft did before the server kept merged state and what it still does against a server without snapshots. "From a snapshot" downloads the merged state of each entity instead, which is the default. "In process" isolates Weft's own cost (decode, merge, store) by calling the server directly; "HTTP" adds a real `weft-server` on localhost with SQLite, Ktor and CBOR.
 
-| Scenario | Ops | Time | Throughput |
-|---|---:|---:|---:|
-| In-memory store, in process | 10,000 | 6 ms | 1,644,872 ops/s |
-| Room store (SQLite file), in process | 10,000 | 910 ms | 10,987 ops/s |
-| In-memory store, in process | 100,000 | 104 ms | 966,121 ops/s |
-| Room store (SQLite file), in process | 100,000 | 3,974 ms | 25,165 ops/s |
-| In-memory store, in process | 1,000,000 | 1,855 ms | 539,079 ops/s |
-| Room store (SQLite file), in process | 1,000,000 | 119,677 ms | 8,356 ops/s |
-| Upload over HTTP to weft-server | 100,000 | 1,822 ms | 54,894 ops/s |
-| In-memory store, over HTTP from weft-server | 100,000 | 920 ms | 108,731 ops/s |
+| Scenario | Ops in history | Entities | Replaying the log | From a snapshot | Faster by |
+|---|---:|---:|---:|---:|---:|
+| In-memory store, in process | 10,000 | 7,894 | 12 ms | 8 ms | 1.5x |
+| Room store (SQLite file), in process | 10,000 | 7,894 | 958 ms | 184 ms | 5.2x |
+| In-memory store, in process | 100,000 | 19,852 | 99 ms | 14 ms | 7.2x |
+| Room store (SQLite file), in process | 100,000 | 19,852 | 4,542 ms | 534 ms | 8.5x |
+| In-memory store, in process | 1,000,000 | 20,000 | 2,058 ms | 19 ms | 105.9x |
+| Room store (SQLite file), in process | 1,000,000 | 20,000 | 120,802 ms | 1,112 ms | 108.6x |
+| In-memory store, over HTTP from weft-server | 100,000 | 19,852 | 1,280 ms | 480 ms | 2.7x |
+
+The server side of the same data:
+
+| Measurement | Result |
+|---|---:|
+| Upload of 100,000 ops over HTTP (the server stores each op and merges it into its state) | 5,825 ms, 17,167 ops/s |
+| Server database with the full log | 24.1 MB |
+| Server database after dropping all 100,000 ops from the log (19,852 entities of state remain) | 4.5 MB |
 
 ## Collaborative text
 
@@ -65,24 +72,24 @@ One device types into one `@SyncText` field a keystroke at a time: 85% of keystr
 
 | Keystrokes | Visible characters | Time per keystroke | Ops sent | Stored state | Per visible character | Re-read |
 |---|---:|---:|---:|---:|---:|---:|
-| 1,000 | 757 | 13 µs | 81.1 KB | 4.6 KB | 6 B | 0.52 ms |
-| 20,000 | 14,971 | 35 µs | 1.6 MB | 97.4 KB | 7 B | 6.01 ms |
-| 100,000 | 74,726 | 170 µs | 8.0 MB | 507.2 KB | 7 B | 15.52 ms |
+| 1,000 | 757 | 23 µs | 81.1 KB | 4.6 KB | 6 B | 0.95 ms |
+| 20,000 | 14,971 | 41 µs | 1.6 MB | 97.4 KB | 7 B | 6.79 ms |
+| 100,000 | 74,726 | 170 µs | 8.0 MB | 507.2 KB | 7 B | 12.69 ms |
 
 The same through the Room store: a card whose notes already hold a text of the given length, then 200 more keystrokes at random positions, each one a DAO `UPDATE` of the whole column followed by Weft's capture step (diff, op, state and row written in one SQLite transaction).
 
 | Characters in the field | Time per keystroke | Database file |
 |---|---:|---:|
-| 1,000 | 1.52 ms | 120.0 KB |
-| 20,000 | 1.63 ms | 172.0 KB |
-| 100,000 | 2.78 ms | 408.0 KB |
-| 500,000 | 10.64 ms | 1.5 MB |
+| 1,000 | 1.19 ms | 120.0 KB |
+| 20,000 | 1.47 ms | 172.0 KB |
+| 100,000 | 2.35 ms | 408.0 KB |
+| 500,000 | 10.32 ms | 1.5 MB |
 
 ## Reading these numbers
 
 - Merging is cheap: the in-memory merge handles on the order of a million ops per second, so sync cost is dominated by storage and network, not by CRDT logic.
 - Delivery order does not matter for correctness. Random order was about a quarter slower here, from cache misses rather than extra work.
-- The Room store is one to two orders of magnitude slower than memory: every batch is a durable SQLite transaction that reads and rewrites each touched row's CRDT state and the app's own row. It slows further as rows accumulate history (a million ops over 20,000 cards took about two minutes). Room timings are a single cold run each, so they include JIT warm-up.
-- Cold start replays the full history. For long-lived data sets that is the cost to fix first: server-side compaction and snapshots are at the top of the roadmap.
+- The Room store is one to two orders of magnitude slower than memory: every batch is a durable SQLite transaction that reads and rewrites each touched row's CRDT state and the app's own row. Room timings are a single cold run each, so they include JIT warm-up.
+- A new device no longer pays for history. Starting from a snapshot costs time in proportion to the number of entities, so the gain grows with how often each entity was edited: nothing for data written once, large for a long-lived data set. The server can also drop old ops, so its database stops growing with every edit ever made.
 - A delta is proportional to what changed, not to how much data exists. That is the whole point of op-based sync.
 - Collaborative text stays close to the size of the text. In this deliberately choppy workload (a correction every ten keystrokes, a cursor jump every twenty) the stored state is about 7 bytes per visible character; text typed straight through is one run and costs little more than its own bytes. A keystroke costs tens of microseconds in memory at 15,000 characters and about 0.2 ms at 75,000, because the visible text is updated in place; that cost still grows with the length of the field. Through Room a keystroke is 1.5 to 3 ms up to 100,000 characters, dominated by the SQLite transaction, and about 11 ms at 500,000, where rewriting the whole column and state on every keystroke starts to show. The op log is the larger cost: every keystroke is an op of about 80 bytes.

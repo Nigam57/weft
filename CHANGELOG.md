@@ -29,6 +29,11 @@ First version. Nothing has been published yet.
   drops deleted content and applies in-order edits in place) in `weft-core`,
   `WriteScope.editText`, `insertText` and `deleteText` in `weft-engine`, and `@SyncText` columns
   in `weft-room`. Clients built before this cannot decode the two new op kinds.
+- Log compaction: the server keeps the merged state of every entity, serves it as a paged
+  snapshot (`GET /v1/snapshot`) and drops ops older than a retention period (thirty days by
+  default, `WEFT_LOG_RETENTION_HOURS`). A new replica, or one away for longer than that, starts
+  from the snapshot; its unsent edits are kept. `SyncStore.applySnapshot` and
+  `Transport.snapshot` are new.
 - Doubles are now bit-exact in JSON on every platform (they travel as their IEEE 754 bits);
   extreme values previously could change in the last bit on Wasm.
 - Demo task board for Android, Desktop and the browser (experimental), and benchmarks.
