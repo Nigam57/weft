@@ -3,7 +3,7 @@
 **Read this first in every session**, then `docs/DECISIONS.md` and `git log -20`. Continue from
 "Next step". Never redo finished work. Run `. .\scripts\env.ps1` before any command.
 
-## Current milestone: M12 (multi-value register)
+## Current milestone: M13 (blob sync)
 
 ## Next step
 
@@ -42,11 +42,11 @@ green on the private repo `Nigam57/weft`).
   - [x] Collaborative text: `TextCrdt`, `WriteScope.editText`, `@SyncText`, notes in the demo
   - [x] Text made fit for long documents: runs, no deleted content, in-place edits
   - [ ] Blob sync (now M13)
-  - [ ] Multi-value register (now M12)
+  - [x] Multi-value register (M12)
 - [x] **M9** Log compaction and snapshots
 - [x] **M10** Squash text keystroke ops
 - [x] **M11** UI tests for notes typing and drag and drop
-- [ ] **M12** Multi-value register
+- [x] **M12** Multi-value register
 - [ ] **M13** Blob sync
 - [ ] **M14** Text leftovers (pruning, Room table) if still justified
 - [ ] **M15** Docker image, macOS CI
@@ -92,3 +92,4 @@ Run `.\scripts\gw.ps1 allTests :weft-ksp:test :weft-server:test :demo:jvmTest`, 
 - 2026-12-02: M9 done. Server keeps merged state, serves snapshots, trims its log; clients bootstrap and resync from snapshots (decisions 57 to 61).
 - 2026-12-02: M10 done. Keystroke ops are squashed in both stores (decision 62).
 - 2026-12-02: M11 done. `BoardUiTest` drives typing, a remote edit into an open box, and drag and drop.
+- 2026-12-02: M12 done. Multi-value register in core, engine, Room and KSP (decision 63).

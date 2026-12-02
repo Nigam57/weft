@@ -53,6 +53,16 @@ public class Entity(
     public fun strings(field: String): List<String> = state.set(field).mapNotNull { it.textOrNull }.sorted()
 
     /**
+     * The current values of a multi-value field (one written with
+     * [WriteScope.setKeepingConflicts]), newest first. Empty if never written, one value normally,
+     * several while writes made on different devices without seeing each other are unresolved.
+     */
+    public fun values(field: String): List<Value> = state.values(field)
+
+    /** True while a multi-value field holds more than one value. */
+    public fun hasConflict(field: String): Boolean = state.registers[field]?.isConflicted == true
+
+    /**
      * The content of a collaborative text field (one written with [WriteScope.editText]); empty
      * if nothing was ever typed. Unlike [text], concurrent edits to it are merged, not overwritten.
      */
@@ -84,6 +94,16 @@ public interface WriteScope {
 
     /** Removes [element] from a set field. Does nothing if it is not there. */
     public fun remove(key: EntityKey, field: String, element: Value)
+
+    /**
+     * Writes [value] to multi-value [field]. Unlike [set], a write made on another device at the
+     * same time is not overwritten: both values are kept ([Entity.values]) until someone writes
+     * the field again, which replaces everything visible at that moment.
+     */
+    public fun setKeepingConflicts(key: EntityKey, field: String, value: Value)
+
+    /** Writes a string to a multi-value field. */
+    public fun setKeepingConflicts(key: EntityKey, field: String, value: String?): Unit = setKeepingConflicts(key, field, Value.of(value))
 
     /**
      * Makes collaborative text [field] read [newText], recording only the part that changed, so

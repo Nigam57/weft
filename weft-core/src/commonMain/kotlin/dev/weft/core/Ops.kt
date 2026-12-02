@@ -54,6 +54,17 @@ public object Ops {
     }
 
     /**
+     * Writes [value] to multi-value [field], replacing every value this replica currently sees.
+     * A concurrent write on another replica is not replaced: both values are then kept until a
+     * later write resolves them.
+     *
+     * @param current the entity's state on this replica before the change; it supplies the
+     *   writes this one replaces.
+     */
+    public fun assignKeepingConflicts(id: Hlc, key: EntityKey, field: String, value: Value, current: EntityState?): Op =
+        Op(id, key.collection, key.entity, Change.MvAssign(field, value, current?.registers?.get(field)?.tags.orEmpty().sorted()))
+
+    /**
      * Inserts [text] at visible position [index] of collaborative text [field].
      *
      * @param current the entity's state on this replica before the change; it supplies the

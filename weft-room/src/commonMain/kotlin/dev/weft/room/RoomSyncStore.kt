@@ -133,6 +133,43 @@ public class RoomSyncStore(
     /** Turns the changes recorded by the triggers into ops now. Returns how many ops were created. */
     public suspend fun capture(): Int = step { captureLocal(it).size }
 
+    /**
+     * The current values of a [SyncKeepConflicts] column of one row, newest first. One value
+     * normally; several while writes made on different devices without seeing each other are
+     * unresolved. The column itself holds the first of them. Write the column to resolve.
+     */
+    public suspend fun conflicts(table: String, primaryKey: String, column: String): List<Value> = step { connection ->
+        captureLocal(connection)
+        val info = tablesByName[table] ?: return@step emptyList()
+        loadEntity(connection, EntityKey(info.table.collection, primaryKey))?.second?.values(column).orEmpty()
+    }
+
+    /**
+     * Ends a conflict on a [SyncKeepConflicts] column by choosing [value], which may be one of
+     * the conflicting values or a new one. Needed when the choice is the value the column
+     * already shows: an `UPDATE` that changes nothing is not a write, so it cannot say "keep this
+     * one". For any other value, writing the column through a DAO does the same.
+     */
+    public suspend fun resolveConflict(table: String, primaryKey: String, column: String, value: Value): Unit = step { connection ->
+        captureLocal(connection)
+        val info = tablesByName[table] ?: throw IllegalArgumentException("Weft does not sync a table named '$table'")
+        require(info.columns[column]?.kind == ColumnKind.Conflict) { "'$table.$column' is not a @SyncKeepConflicts column" }
+        val key = EntityKey(info.table.collection, primaryKey)
+        val (confirmed, state) = loadEntity(connection, key) ?: return@step
+        val register = state.registers[column]
+        if (register != null && !register.isConflicted && register.latest == value) return@step
+        val op = Ops.assignKeepingConflicts(clock.now(), key, column, value, state)
+        val result = state.applyExplained(op)
+        saveEntity(connection, key, confirmed, result.state)
+        connection.run(
+            "INSERT INTO weft_pending (id, collection, pk, op) VALUES (?, ?, ?, ?)",
+            op.id.toString(), op.collection, op.entity, WeftCodec.encodeOp(op),
+        )
+        record(OpLogEntry(op, OpSource.Local, OpStatus.Pending, result.decision, result.winner))
+        applying(connection) { materialize(connection, info, primaryKey, result.state) }
+        saveClock(connection)
+    }
+
     /** The merged CRDT state of one row, or null if Weft has never seen it. */
     public suspend fun entity(key: EntityKey): EntityState? = step { loadEntity(it, key)?.second }
 
@@ -301,6 +338,11 @@ public class RoomSyncStore(
                                 Ops.remove(clock.now(), key, name, Value.Text(element), state)?.let { produced += it }
                             }
                         }
+                        ColumnKind.Conflict -> {
+                            val register = state.registers[name]
+                            val unchanged = if (register == null) change.value == Value.Null else register.latest == change.value && !register.isConflicted
+                            if (!unchanged) produced += Ops.assignKeepingConflicts(clock.now(), key, name, change.value, state)
+                        }
                         ColumnKind.Text -> produced += Ops.editText(key, name, change.value.textOrNull ?: "", state) { clock.now() }
                     }
                 }
@@ -360,6 +402,7 @@ public class RoomSyncStore(
                 ColumnKind.Counter -> Value.Int64(state.counter(column.name))
                 ColumnKind.Set -> Value.Text(SyncSets.encode(state.set(column.name).mapNotNull { it.textOrNull }))
                 ColumnKind.Text -> Value.Text(state.text(column.name))
+                ColumnKind.Conflict -> state.registers[column.name]?.latest ?: continue
             }
             if (value == Value.Null && column.name in info.notNull) continue
             names += column.name
@@ -449,7 +492,7 @@ public class RoomSyncStore(
                     "otherwise rows arriving from other devices could not be inserted"
             }
         }
-        val required = table.columns.filter { it.kind == ColumnKind.Field && byName.getValue(it.name).let { c -> c.notNull && !c.hasDefault } }
+        val required = table.columns.filter { (it.kind == ColumnKind.Field || it.kind == ColumnKind.Conflict) && byName.getValue(it.name).let { c -> c.notNull && !c.hasDefault } }
         return TableInfo(table, required.mapTo(HashSet()) { it.name }, columns.filter { it.notNull }.mapTo(HashSet()) { it.name })
     }
 

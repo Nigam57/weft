@@ -1,6 +1,6 @@
 # Final report
 
-Status on 2026-12-02. Milestones M0 to M7 are done. Of M8 (stretch), collaborative text is done; blob sync and multi-value registers are not.
+Status on 2026-12-02. Milestones M0 to M7 are done. Of the stretch features, collaborative text and the multi-value register are done; blob sync is not.
 
 ## What is done
 
@@ -25,8 +25,8 @@ Totals: 141 tests, 447 executions across targets, all passing
 
 ## Not done, or done differently
 
-- **M8 stretch**: collaborative text is built; blob sync and multi-value registers are not, and
-  are on the roadmap. The text type is plain text. It stores runs rather than characters and
+- **Stretch features**: collaborative text and the multi-value register are built; blob sync is
+  not, and is on the roadmap. The text type is plain text. It stores runs rather than characters and
   drops deleted content: about 7 bytes of state per character in a choppy editing benchmark,
   35 microseconds per keystroke at 15,000 characters in memory, under 3 ms through Room up to
   100,000 characters (about 11 ms at 500,000).

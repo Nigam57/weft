@@ -30,6 +30,7 @@ data class Card(
     @SyncSet val labels: String = SyncSets.EMPTY,
     val estimate: Double? = null,
     @SyncText val notes: String = "",
+    @SyncKeepConflicts val status: String? = null,
     @SyncIgnore @ColumnInfo(name = "expanded_locally") val expandedLocally: Boolean? = null,
 ) {
     @Ignore
@@ -57,6 +58,7 @@ interface CardDao {
     @Query("UPDATE cards SET votes = votes + :delta WHERE id = :id") suspend fun vote(id: String, delta: Long)
     @Query("UPDATE cards SET labels = :labels WHERE id = :id") suspend fun setLabels(id: String, labels: String)
     @Query("UPDATE cards SET notes = :notes WHERE id = :id") suspend fun setNotes(id: String, notes: String)
+    @Query("UPDATE cards SET status = :status WHERE id = :id") suspend fun setStatus(id: String, status: String?)
     @Query("UPDATE cards SET position = :position WHERE id = :id") suspend fun move(id: String, position: String)
     @Query("UPDATE cards SET done = :done, title = title WHERE id = :id") suspend fun setDone(id: String, done: Boolean)
     @Query("UPDATE cards SET expanded_locally = :expanded WHERE id = :id") suspend fun setExpanded(id: String, expanded: Boolean)

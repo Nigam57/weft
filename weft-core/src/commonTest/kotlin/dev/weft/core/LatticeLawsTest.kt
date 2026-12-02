@@ -1,6 +1,7 @@
 package dev.weft.core
 
 import dev.weft.core.crdt.LwwRegister
+import dev.weft.core.crdt.MvRegister
 import dev.weft.core.crdt.OrSet
 import dev.weft.core.crdt.PnCounter
 import io.kotest.property.Arb
@@ -32,6 +33,9 @@ class LatticeLawsTest {
 
     @Test
     fun orSet() = runTest { laws(arbOrSet, OrSet::merge) }
+
+    @Test
+    fun mvRegister() = runTest { laws(arbMvRegister, MvRegister::merge) }
 
     @Test
     fun entityState() = runTest { laws(arbEntityState, EntityState::merge) }

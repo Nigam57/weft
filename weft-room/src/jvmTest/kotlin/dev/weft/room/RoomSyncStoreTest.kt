@@ -71,7 +71,7 @@ class RoomSyncStoreTest {
         assertEquals("cards", cards.collection)
         assertEquals(
             listOf("title" to ColumnKind.Field, "done" to ColumnKind.Field, "list_id" to ColumnKind.Field, "position" to ColumnKind.Field,
-                "votes" to ColumnKind.Counter, "labels" to ColumnKind.Set, "estimate" to ColumnKind.Field, "notes" to ColumnKind.Text),
+                "votes" to ColumnKind.Counter, "labels" to ColumnKind.Set, "estimate" to ColumnKind.Field, "notes" to ColumnKind.Text, "status" to ColumnKind.Conflict),
             cards.columns.map { it.name to it.kind },
             "@SyncIgnore and @Ignore properties are left out, @ColumnInfo names are used",
         )
@@ -268,6 +268,58 @@ class RoomSyncStoreTest {
     }
 
     @Test
+    fun aKeepConflictsColumnShowsTheNewestValueAndRemembersTheOther(): Unit = runBlocking {
+        val harness = harness(2)
+        val (phone, laptop) = harness.replicas
+        phone.store.cards.insert(Card("c1", "Release", status = "open"))
+        harness.settle()
+        assertEquals(listOf(Value.Text("open")), laptop.store.conflicts("cards", "c1", "status"))
+
+        harness.replicas.forEach { it.link.partitioned = true }
+        harness.clock.advance(1_000)
+        phone.store.cards.setStatus("c1", "blocked")
+        harness.clock.advance(1_000)
+        laptop.store.cards.setStatus("c1", "done")
+        harness.healAndSettle()
+        harness.assertConverged()
+
+        // The column reads like last-writer-wins, but the other value was not thrown away.
+        assertEquals("done", phone.store.cards.get("c1")?.status)
+        assertEquals("done", laptop.store.cards.get("c1")?.status)
+        for (replica in harness.replicas) {
+            assertEquals(listOf(Value.Text("done"), Value.Text("blocked")), replica.store.conflicts("cards", "c1", "status"))
+        }
+
+        // Writing the column again, here with the value that had lost, resolves it everywhere.
+        phone.store.cards.setStatus("c1", "blocked")
+        harness.settle()
+        harness.assertConverged()
+        assertEquals("blocked", laptop.store.cards.get("c1")?.status)
+        assertEquals(listOf(Value.Text("blocked")), laptop.store.conflicts("cards", "c1", "status"))
+
+        // Choosing the value the column already shows cannot be said with an UPDATE; there is a call for it.
+        harness.replicas.forEach { it.link.partitioned = true }
+        phone.store.cards.setStatus("c1", "red"); harness.clock.advance(1_000); laptop.store.cards.setStatus("c1", "green")
+        harness.healAndSettle()
+        assertEquals(listOf(Value.Text("green"), Value.Text("red")), phone.store.conflicts("cards", "c1", "status"))
+        phone.store.cards.setStatus("c1", "green")
+        assertEquals(0, phone.store.capture(), "an UPDATE to the same value is not a write")
+        phone.store.resolveConflict("cards", "c1", "status", Value.Text("green"))
+        harness.settle()
+        harness.assertConverged()
+        assertEquals(listOf(Value.Text("green")), laptop.store.conflicts("cards", "c1", "status"))
+        assertEquals("green", laptop.store.cards.get("c1")?.status)
+        phone.store.resolveConflict("cards", "c1", "status", Value.Text("green"))
+        assertEquals(0, phone.store.pendingCount.first(), "nothing to resolve, nothing written")
+
+        // A write made after seeing the previous one simply replaces it: no conflict.
+        laptop.store.cards.setStatus("c1", "shipped")
+        harness.settle()
+        assertEquals(listOf(Value.Text("shipped")), phone.store.conflicts("cards", "c1", "status"))
+        assertEquals(emptyList(), phone.store.conflicts("cards", "missing", "status"))
+    }
+
+    @Test
     fun twoClientsEditDifferentPartsOfTheSameNotesOffline(): Unit = runBlocking {
         val harness = harness(2)
         val (phone, laptop) = harness.replicas
@@ -444,7 +496,8 @@ class RoomSyncStoreTest {
                 val replica = harness.replicas[random.nextInt(3)]
                 val cards = replica.store.cards
                 val id = ids[random.nextInt(ids.size)]
-                when (random.nextInt(17)) {
+                when (random.nextInt(19)) {
+                    17, 18 -> cards.setStatus(id, listOf("open", "blocked", "done", null)[random.nextInt(4)])
                     16 -> harness.server.trim(keep = random.nextInt(8))
                     14, 15 -> cards.get(id)?.let { card ->
                         val at = random.nextInt(card.notes.length + 1)

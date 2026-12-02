@@ -50,6 +50,7 @@ data class Card(
     @SyncCounter val votes: Long = 0,              // every device's votes add up
     @SyncSet val labels: String = SyncSets.EMPTY,  // per-element merge, add wins
     @SyncText val notes: String = "",              // edits to different parts of the text all survive
+    @SyncKeepConflicts val status: String? = null, // shows the newest value, keeps the other for you
 )
 
 // 2. List them. Weft's KSP processor generates the actual object, as Room does for databases.
@@ -226,7 +227,8 @@ Read these before adopting it. The reasoning is in [docs/HOW_IT_WORKS.md](docs/H
 - Weft is new and has not been published or run in production.
 - CRDTs make devices agree; they cannot enforce rules across rows such as uniqueness or
   "never below zero". Enforce those on a server.
-- Last-writer-wins keeps one of two concurrent edits to the same field. For long text use
+- Last-writer-wins keeps one of two concurrent edits to the same field. Mark a column
+  `@SyncKeepConflicts` to be handed both instead. For long text use
   `@SyncText`, which merges them. It is plain text only.
 - Deleted rows, removed set elements and deleted text leave small tombstones that are never
   pruned, on devices and on the server.

@@ -317,6 +317,9 @@ public class MemoryStore(
             Ops.remove(clock.now(), key, field, element, state)?.let(::emit)
         }
 
+        override fun setKeepingConflicts(key: EntityKey, field: String, value: Value) =
+            emit(Ops.assignKeepingConflicts(clock.now(), key, field, value, current(key)))
+
         override fun editText(key: EntityKey, field: String, newText: String) {
             Ops.editText(key, field, newText, current(key)) { clock.now() }.forEach(::emit)
         }

@@ -51,9 +51,6 @@ deleted content, edits applied in place. Still missing:
 Content-addressed blobs: an op references a hash; the bytes upload in resumable chunks to a
 separate endpoint and download on demand.
 
-### Multi-value registers
-An option to keep both sides of a conflict and hand them to the app instead of picking a winner.
-
 ### Access control
 Per-user tokens and per-collection or per-row rules on the server. Today a token grants access to
 one shared data set.

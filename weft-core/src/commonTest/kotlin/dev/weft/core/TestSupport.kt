@@ -26,6 +26,7 @@ internal val FIELDS = listOf("title", "done", "position")
 internal val COUNTERS = listOf("votes", "stock")
 internal val SETS = listOf("labels", "assignees")
 internal val TEXTS = listOf("notes", "body")
+internal val MULTI = listOf("status", "owner")
 internal val ELEMENTS = listOf("red", "green", "blue", "urgent").map { Value.Text(it) }
 internal val WORDS = listOf("a", "bc", "def", " ", "xyz!")
 internal val KEYS = listOf("card-1", "card-2", "card-3").map { EntityKey("cards", it) }
@@ -69,11 +70,26 @@ internal val arbOrSet: Arb<OrSet> = arbitrary {
     set
 }
 
+internal val arbMvRegister: Arb<dev.weft.core.crdt.MvRegister> = arbitrary {
+    var register = dev.weft.core.crdt.MvRegister.Empty
+    repeat(Arb.int(0..6).bind()) {
+        val value = Arb.element(ELEMENTS).bind()
+        // Sometimes a proper write, sometimes one that saw nothing or names tags at random.
+        register = when (Arb.int(0..2).bind()) {
+            0 -> register.assign(value, arbHlc.bind())
+            1 -> register.merge(dev.weft.core.crdt.MvRegister.assignDelta(value, arbHlc.bind(), emptyList()))
+            else -> register.merge(dev.weft.core.crdt.MvRegister.assignDelta(value, arbHlc.bind(), List(Arb.int(0..2).bind()) { arbHlc.bind() }))
+        }
+    }
+    register
+}
+
 /** An arbitrary op. Tags and totals are random, so this also covers states no honest replica would produce. */
 internal val arbOp: Arb<Op> = arbitrary {
     val key = Arb.element(KEYS).bind()
     val id = arbHlc.bind()
-    val change: Change = when (Arb.int(0..13).bind()) {
+    val change: Change = when (Arb.int(0..15).bind()) {
+        14, 15 -> Change.MvAssign(Arb.element(MULTI).bind(), Arb.element(ELEMENTS).bind(), List(Arb.int(0..3).bind()) { arbHlc.bind() })
         // Numbers are drawn from a tiny space, so forged inserts overlap and contradict each other.
         10, 11 -> Change.TextInsert(
             Arb.element(TEXTS).bind(),
@@ -126,7 +142,8 @@ internal fun simulateOps(random: Random, steps: Int, nodes: List<NodeId> = NODES
         }
         val key = KEYS[random.nextInt(KEYS.size)]
         val current = table[key]
-        val op: Op? = when (random.nextInt(16)) {
+        val op: Op? = when (random.nextInt(18)) {
+            16, 17 -> Ops.assignKeepingConflicts(clock.now(), key, MULTI[random.nextInt(MULTI.size)], ELEMENTS[random.nextInt(ELEMENTS.size)], current)
             12, 13, 14 -> {
                 val field = TEXTS[random.nextInt(TEXTS.size)]
                 val length = current?.text(field)?.length ?: 0

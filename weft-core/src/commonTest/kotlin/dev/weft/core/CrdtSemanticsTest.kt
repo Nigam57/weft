@@ -201,4 +201,43 @@ class CrdtSemanticsTest {
         assertEquals(2, table.size)
         assertTrue(table.visible("lists").isEmpty())
     }
+
+    // --- Multi-value register ---------------------------------------------------------------
+
+    @Test
+    fun aMultiValueFieldKeepsBothConcurrentWritesUntilSomeoneResolvesThem() {
+        val key = EntityKey("cards", "c1")
+        val phone = NodeId("phone")
+        val laptop = NodeId("laptop")
+        val first = Ops.assignKeepingConflicts(Hlc(10, 0, phone), key, "status", Value.Text("open"), null)
+        val shared = EntityState.Empty.apply(first)
+        assertEquals(listOf<Value>(Value.Text("open")), shared.values("status"))
+
+        // Both devices saw "open" and write without seeing each other.
+        val onPhone = Ops.assignKeepingConflicts(Hlc(20, 0, phone), key, "status", Value.Text("blocked"), shared)
+        val onLaptop = Ops.assignKeepingConflicts(Hlc(30, 0, laptop), key, "status", Value.Text("done"), shared)
+        assertEquals(listOf(first.id), (onPhone.change as Change.MvAssign).replaces)
+        val merged = shared.apply(onPhone).apply(onLaptop)
+        assertEquals(merged, shared.apply(onLaptop).apply(onPhone).apply(onPhone), "any order, any number of times")
+        assertEquals(listOf<Value>(Value.Text("done"), Value.Text("blocked")), merged.values("status"), "newest first; \"open\" was replaced by both")
+        assertTrue(merged.registers.getValue("status").isConflicted)
+        assertEquals(Value.Text("done"), merged.registers.getValue("status").latest)
+
+        // A write made after seeing both ends the conflict, even if a stale copy of an old write turns up later.
+        val resolved = merged.apply(Ops.assignKeepingConflicts(Hlc(40, 0, phone), key, "status", Value.Text("blocked"), merged))
+        assertEquals(listOf<Value>(Value.Text("blocked")), resolved.values("status"))
+        assertEquals(resolved, resolved.apply(onLaptop).apply(first))
+        assertTrue(!resolved.registers.getValue("status").isConflicted)
+    }
+
+    @Test
+    fun twoDevicesWritingTheSameValueAreNotInConflict() {
+        val key = EntityKey("cards", "c1")
+        val a = Ops.assignKeepingConflicts(Hlc(10, 0, NodeId("a")), key, "status", Value.Text("done"), null)
+        val b = Ops.assignKeepingConflicts(Hlc(11, 0, NodeId("b")), key, "status", Value.Text("done"), null)
+        val merged = EntityState.Empty.apply(a).apply(b)
+        assertEquals(listOf<Value>(Value.Text("done")), merged.values("status"))
+        assertTrue(!merged.registers.getValue("status").isConflicted)
+        assertEquals(emptyList(), EntityState.Empty.values("status"))
+    }
 }

@@ -1,5 +1,6 @@
 package dev.weft.core
 
+import dev.weft.core.crdt.MvRegister
 import dev.weft.core.crdt.LwwRegister
 import dev.weft.core.crdt.OrSet
 import dev.weft.core.crdt.PnCounter
@@ -36,6 +37,7 @@ public enum class DeletePolicy {
  * @property counters counter fields by name.
  * @property sets set fields by name.
  * @property texts collaborative text fields by name.
+ * @property registers multi-value fields by name.
  * @property deletion last-writer-wins flag set by delete (`true`) and restore (`false`).
  * @property updatedAt timestamp of the latest edit merged into this entity, not counting deletes
  *   and restores.
@@ -46,6 +48,7 @@ public data class EntityState(
     @SerialName("c") public val counters: Map<String, PnCounter> = emptyMap(),
     @SerialName("s") public val sets: Map<String, OrSet> = emptyMap(),
     @SerialName("t") public val texts: Map<String, TextCrdt> = emptyMap(),
+    @SerialName("m") public val registers: Map<String, MvRegister> = emptyMap(),
     @SerialName("d") public val deletion: LwwRegister? = null,
     @SerialName("u") public val updatedAt: Hlc? = null,
 ) {
@@ -57,6 +60,7 @@ public data class EntityState(
             counters = mergeMaps(counters, other.counters, PnCounter::merge),
             sets = mergeMaps(sets, other.sets, OrSet::merge),
             texts = mergeMaps(texts, other.texts, TextCrdt::merge),
+            registers = mergeMaps(registers, other.registers, MvRegister::merge),
             deletion = when {
                 deletion == null -> other.deletion
                 other.deletion == null -> deletion
@@ -88,6 +92,12 @@ public data class EntityState(
     /** The elements of set field [name]; empty if nothing was ever added. */
     public fun set(name: String): Set<Value> = sets[name]?.elements ?: emptySet()
 
+    /**
+     * The current values of multi-value field [name], newest first: empty if never written, one
+     * value normally, several while concurrent writes are unresolved.
+     */
+    public fun values(name: String): List<Value> = registers[name]?.values ?: emptyList()
+
     /** The visible content of collaborative text field [name]; empty if nothing was ever typed. */
     public fun text(name: String): String = texts[name]?.text ?: ""
 
@@ -108,6 +118,10 @@ public fun Op.toDelta(): EntityState = when (val change = change) {
     )
     is Change.SetAdd -> EntityState(sets = mapOf(change.field to OrSet.addDelta(change.element, id)), updatedAt = id)
     is Change.SetRemove -> EntityState(sets = mapOf(change.field to OrSet.removeDelta(change.tags)), updatedAt = id)
+    is Change.MvAssign -> EntityState(
+        registers = mapOf(change.field to MvRegister.assignDelta(change.value, id, change.replaces)),
+        updatedAt = id,
+    )
     is Change.TextInsert -> EntityState(
         texts = mapOf(change.field to TextCrdt.insertDelta(origin, change.start, change.after, change.text)),
         updatedAt = id,

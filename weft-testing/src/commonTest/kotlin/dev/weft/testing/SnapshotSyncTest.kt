@@ -38,11 +38,35 @@ class SnapshotSyncTest {
                     val cut = (at + random.nextInt(3)).coerceAtMost(old.length)
                     editText(key, "notes", old.substring(0, at) + listOf("a", "bc", " ", "")[random.nextInt(4)] + old.substring(cut))
                 }
+                8 -> setKeepingConflicts(key, "status", listOf("open", "blocked", "done")[random.nextInt(3)])
                 else -> set(key, "title", "title-${random.nextInt(1000)}")
             }
         }
     }
 
+    @Test
+    fun aConflictOnAMultiValueFieldIsVisibleOnEveryDeviceUntilResolved() = runTest {
+        val harness = SyncHarness.inMemory(replicas = 3)
+        val (a, b, c) = harness.replicas
+        a.store.write { setKeepingConflicts(cards[0], "status", "open") }
+        harness.settle()
+        a.link.partitioned = true; b.link.partitioned = true
+        a.store.write { setKeepingConflicts(cards[0], "status", "blocked") }
+        harness.clock.advance(10)
+        b.store.write { setKeepingConflicts(cards[0], "status", "done") }
+        harness.healAndSettle()
+        harness.assertConverged()
+        for (replica in harness.replicas) {
+            val card = replica.store.get(cards[0])!!
+            assertTrue(card.hasConflict("status"))
+            assertEquals(listOf("done", "blocked"), card.values("status").map { (it as dev.weft.core.Value.Text).value })
+        }
+        c.store.write { setKeepingConflicts(cards[0], "status", "done") }
+        harness.settle()
+        harness.assertConverged()
+        assertTrue(!a.store.get(cards[0])!!.hasConflict("status"))
+        assertEquals(1, a.store.get(cards[0])!!.values("status").size)
+    }
     @Test
     fun aNewReplicaStartsFromTheMergedStateNotTheHistory() = runTest {
         val harness = SyncHarness.inMemory(replicas = 2, config = SyncConfig(snapshotPageSize = 4))

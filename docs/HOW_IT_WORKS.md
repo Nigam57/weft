@@ -87,6 +87,7 @@ Skew *within* the tolerance is harmless for convergence. It only biases which ed
 | Tombstone | deleting rows | a last-writer-wins "deleted" flag | see below |
 | PN-counter | likes, votes, stock | per device, keep the larger running total | all increments count |
 | OR-Set | tags, members | union of adds and of removed tags | add wins over remove |
+| Multi-value register | a price, a status, a meeting time | union of writes, minus the writes each one replaced | both values are kept until someone resolves them |
 | Text | notes, descriptions, documents | union of inserted characters and of removed ones | both edits are kept |
 | Ordered list | board order, playlists | a fractional-index key in a LWW register | moves of different items both apply |
 
@@ -121,6 +122,22 @@ Every add gets a unique tag (the op's stamp). A remove lists the tags it has *se
 element, and only those are removed. If Bob removes "urgent" while Alice, who has not seen the
 remove, adds "urgent" again, Alice's add has a tag Bob never listed. It survives: add wins.
 Removed tags are remembered so a late duplicate of an old add cannot resurrect it.
+
+### Multi-value register
+
+Last-writer-wins is simple and silent: of two concurrent writes, one disappears. For most fields
+that is right. For some it is not: if two people set a price at the same moment, you may want to
+know.
+
+A `@SyncKeepConflicts` column records, with every write, which earlier writes its device could
+see. A write made after seeing another replaces it, as usual. Two writes that did not see each
+other replace neither, so both survive. The column itself shows the newer one, so code that only
+reads the column behaves exactly as before; `RoomSyncStore.conflicts` returns all the values,
+for the app to show, combine or put to the user. Writing the column again replaces everything
+visible at that moment and ends the conflict on every device.
+
+It is the same mechanism as the set (a write is an add that removes what it saw), so it merges
+the same way and costs the same: one remembered tag per write.
 
 ### Collaborative text
 

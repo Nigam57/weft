@@ -98,6 +98,19 @@ public sealed interface Change {
     ) : Change
 
     /**
+     * Writes a multi-value field. The op's timestamp is the write's unique tag; [replaces] names
+     * the writes the origin replica could see, which this one supersedes. Writes that do not
+     * name each other were concurrent, and both of their values are kept.
+     */
+    @Serializable
+    @SerialName("mv")
+    public data class MvAssign(
+        @SerialName("f") public val field: String,
+        @SerialName("v") public val value: Value,
+        @SerialName("t") public val replaces: List<Hlc> = emptyList(),
+    ) : Change
+
+    /**
      * Inserts [text] into a collaborative text field, after the character [after] (null for the
      * start of the text). The inserted characters are numbered from [start] and belong to the
      * op's origin replica.
@@ -127,6 +140,7 @@ public val Change.fieldOrNull: String?
         is Change.CounterTotals -> field
         is Change.SetAdd -> field
         is Change.SetRemove -> field
+        is Change.MvAssign -> field
         is Change.TextInsert -> field
         is Change.TextRemove -> field
         Change.Delete, Change.Restore -> null

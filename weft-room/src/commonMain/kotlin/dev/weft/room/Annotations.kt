@@ -5,7 +5,7 @@ import kotlin.reflect.KClass
 
 /**
  * Marks a Room `@Entity` as synced. Every column becomes a last-writer-wins field unless it
- * carries [SyncCounter], [SyncSet], [SyncText] or [SyncIgnore].
+ * carries [SyncCounter], [SyncSet], [SyncText], [SyncKeepConflicts] or [SyncIgnore].
  *
  * The entity needs a single-column primary key (a `String` such as a UUID is recommended; an
  * auto-generated integer would collide across devices).
@@ -51,6 +51,21 @@ public annotation class SyncSet
 @Target(AnnotationTarget.PROPERTY, AnnotationTarget.FIELD)
 @Retention(AnnotationRetention.BINARY)
 public annotation class SyncText
+
+/**
+ * Marks a column whose conflicts the app wants to see instead of having them decided silently.
+ *
+ * The column itself still shows the newest value, exactly as a plain column would. But when two
+ * devices wrote it without seeing each other's write, the losing value is not discarded: ask
+ * `RoomSyncStore.conflicts` for all of them and show them, merge them or let the user choose.
+ * Writing the column again (with either value or a new one) resolves the conflict everywhere.
+ *
+ * Use it sparingly, for values where silently losing an edit is costly (a price, a status, a
+ * meeting time). It costs a little more storage per write than a plain column.
+ */
+@Target(AnnotationTarget.PROPERTY, AnnotationTarget.FIELD)
+@Retention(AnnotationRetention.BINARY)
+public annotation class SyncKeepConflicts
 
 /**
  * Documents that a text column holds a fractional-index order key (see

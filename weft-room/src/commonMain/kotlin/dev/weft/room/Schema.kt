@@ -18,6 +18,12 @@ public enum class ColumnKind {
 
     /** Collaborative text: concurrent edits to different parts of the text are all kept. */
     Text,
+
+    /**
+     * Multi-value: the column shows the newest value, and the values of writes made at the same
+     * time on other devices are kept for the app to resolve.
+     */
+    Conflict,
 }
 
 /** A synced column of a [SyncTable]. */
