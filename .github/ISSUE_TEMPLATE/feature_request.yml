@@ -1,0 +1,24 @@
+name: Feature request
+description: Suggest something Weft should do
+labels: [enhancement]
+body:
+  - type: textarea
+    id: problem
+    attributes:
+      label: The problem
+      description: What are you trying to build, and where does Weft get in the way?
+    validations:
+      required: true
+  - type: textarea
+    id: proposal
+    attributes:
+      label: What you would like
+      description: >
+        If it changes how data merges, say what should happen when two devices do it at the same
+        time while offline. Check docs/ROADMAP.md first; it may already be planned.
+    validations:
+      required: true
+  - type: textarea
+    id: alternatives
+    attributes:
+      label: Alternatives you have considered

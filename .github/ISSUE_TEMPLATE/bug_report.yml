@@ -1,0 +1,44 @@
+name: Bug report
+description: Something does not work as documented
+labels: [bug]
+body:
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened
+      description: What you did, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: How to reproduce
+      description: >
+        A failing test is ideal. For a convergence bug, include the seed the property test
+        printed, or the SyncHarness setup that shows replicas ending in different states.
+    validations:
+      required: true
+  - type: input
+    id: version
+    attributes:
+      label: Weft version or commit
+    validations:
+      required: true
+  - type: dropdown
+    id: platform
+    attributes:
+      label: Platform
+      multiple: true
+      options: [Android, Desktop (JVM), Web (Wasm), Web (JS), Server]
+    validations:
+      required: true
+  - type: dropdown
+    id: store
+    attributes:
+      label: Store
+      options: [RoomSyncStore, MemoryStore, Custom]
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs or stack trace
+      render: text

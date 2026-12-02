@@ -61,6 +61,16 @@ foreach ($d in $env:GRADLE_USER_HOME, $env:ANDROID_USER_HOME, $env:TEMP, $env:KO
     if (-not (Test-Path $d)) { New-Item -ItemType Directory -Force $d | Out-Null }
 }
 
+# The Kotlin Gradle plugin keeps its JS/Wasm tooling in "~\.kotlin" unless told otherwise. That
+# is a machine setting, so it goes into the Gradle user home rather than the repository.
+$kotlinHome = "$DevRoot\kotlin"
+if (-not (Test-Path $kotlinHome)) { New-Item -ItemType Directory -Force $kotlinHome | Out-Null }
+$userProperties = Join-Path $env:GRADLE_USER_HOME 'gradle.properties'
+$kotlinHomeLine = 'kotlin.user.home=' + ($kotlinHome -replace '\\', '/')
+if (-not (Test-Path $userProperties) -or -not (Select-String -Path $userProperties -SimpleMatch $kotlinHomeLine -Quiet)) {
+    Add-Content -Path $userProperties -Value $kotlinHomeLine -Encoding ascii
+}
+
 $env:Path = "$jdk\bin;$sdk\platform-tools;$sdk\emulator;" + $env:Path
 
 if (-not $env:WEFT_ENV_QUIET) {
