@@ -47,9 +47,13 @@ deleted content, edits applied in place. Still missing:
   visible text, which is microseconds at 100,000 characters but not free;
 - storing a very long text as rows of its own in Room instead of one value per column.
 
-### Files and images
-Content-addressed blobs: an op references a hash; the bytes upload in resumable chunks to a
-separate endpoint and download on demand.
+### Files, the rest of it
+Files sync (see `HOW_IT_WORKS.md`): content-addressed, resumable in both directions, verified.
+Still missing:
+- deleting files nothing refers to any more, on the server and on devices;
+- adding and reading a file as a stream, so that size is not bound by memory;
+- file storage for browsers (IndexedDB or OPFS); today the browser keeps files in memory;
+- attachments in the demo board.
 
 ### Access control
 Per-user tokens and per-collection or per-row rules on the server. Today a token grants access to

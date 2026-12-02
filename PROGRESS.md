@@ -3,7 +3,7 @@
 **Read this first in every session**, then `docs/DECISIONS.md` and `git log -20`. Continue from
 "Next step". Never redo finished work. Run `. .\scripts\env.ps1` before any command.
 
-## Current milestone: M13 (blob sync)
+## Current milestone: M15 (Docker image, macOS CI)
 
 ## Next step
 
@@ -41,14 +41,14 @@ green on the private repo `Nigam57/weft`).
 - [ ] **M8** (stretch) text CRDT, then blob sync
   - [x] Collaborative text: `TextCrdt`, `WriteScope.editText`, `@SyncText`, notes in the demo
   - [x] Text made fit for long documents: runs, no deleted content, in-place edits
-  - [ ] Blob sync (now M13)
+  - [x] Blob sync (M13)
   - [x] Multi-value register (M12)
 - [x] **M9** Log compaction and snapshots
 - [x] **M10** Squash text keystroke ops
 - [x] **M11** UI tests for notes typing and drag and drop
 - [x] **M12** Multi-value register
-- [ ] **M13** Blob sync
-- [ ] **M14** Text leftovers (pruning, Room table) if still justified
+- [x] **M13** Blob sync
+- [x] **M14** Text leftovers: measured again and not built (decision 68)
 - [ ] **M15** Docker image, macOS CI
 - [ ] **M16** Ship 0.1.0
 
@@ -66,16 +66,16 @@ green on the private repo `Nigam57/weft`).
 
 ## Test status
 
-All green as of the last commit: 141 tests, 447 executions.
+All green as of the last commit: 172 tests, 535 executions.
 Run `.\scripts\gw.ps1 allTests :weft-ksp:test :weft-server:test :demo:jvmTest`, then `python scripts\test-summary.py`.
 
 | Module | Tests | Targets |
 |---|---|---|
-| weft-core | 71 | JVM, Android host, JS, Wasm |
-| weft-engine | 17 | JVM, Android host, JS, Wasm |
-| weft-testing | 14 | JVM, Android host, JS, Wasm |
-| weft-room | 21 | JVM (needs the bundled SQLite driver) |
-| weft-server | 17 | JVM, against a real server on a local port |
+| weft-core | 79 | JVM, Android host, JS, Wasm |
+| weft-engine | 21 | JVM, Android host, JS, Wasm (4 of them JVM only) |
+| weft-testing | 25 | JVM, Android host, JS, Wasm |
+| weft-room | 23 | JVM (needs the bundled SQLite driver) |
+| weft-server | 20 | JVM, against a real server on a local port |
 | demo | 4 | JVM, renders the UI off screen |
 
 ## Session log
@@ -93,3 +93,5 @@ Run `.\scripts\gw.ps1 allTests :weft-ksp:test :weft-server:test :demo:jvmTest`, 
 - 2026-12-02: M10 done. Keystroke ops are squashed in both stores (decision 62).
 - 2026-12-02: M11 done. `BoardUiTest` drives typing, a remote edit into an open box, and drag and drop.
 - 2026-12-02: M12 done. Multi-value register in core, engine, Room and KSP (decision 63).
+- 2026-12-02: M13 done. File sync: content-addressed, resumable, verified (decisions 64 to 67).
+- 2026-12-02: Android SDK and emulators moved to D: by the owner; `env.ps1` follows. M14 closed by decision 68.

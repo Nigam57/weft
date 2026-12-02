@@ -18,5 +18,9 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.androidx.work)
         }
+        // Code for both JVM platforms that needs java.io. The same directory is compiled into each
+        // target, which avoids a shared source set that would have to resolve JDK types on its own.
+        jvmMain { kotlin.srcDir("src/jvmShared/kotlin") }
+        androidMain { kotlin.srcDir("src/jvmShared/kotlin") }
     }
 }

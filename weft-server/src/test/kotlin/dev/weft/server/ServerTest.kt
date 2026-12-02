@@ -1,5 +1,12 @@
 package dev.weft.server
 
+import dev.weft.transport.ktor.KtorBlobTransport
+import dev.weft.engine.BlobCorruptException
+import dev.weft.engine.BlobNotFoundException
+import dev.weft.engine.MemoryBlobStorage
+import dev.weft.engine.BlobSync
+import dev.weft.core.protocol.BlobStatus
+import dev.weft.core.Sha256
 import dev.weft.core.protocol.SnapshotResponse
 import dev.weft.core.EntityKey
 import dev.weft.core.Hlc
@@ -61,10 +68,13 @@ class ServerTest {
     private class Running(val log: OpLog, val server: EmbeddedServer<*, *>, val url: String)
 
     /** @param realTime use the system clock instead of the fixed test clock (needed when clients do). */
-    private fun start(path: String = ":memory:", port: Int = 0, realTime: Boolean = false): Running = runBlocking {
+    private fun start(path: String = ":memory:", port: Int = 0, realTime: Boolean = false, blobs: java.io.File? = null): Running = runBlocking {
         val log = OpLog(path)
         val clock: () -> Long = if (realTime) System::currentTimeMillis else ({ now })
-        val server = startWeftServer(log, ServerConfig(setOf(token, "second-token"), now = clock), port = port, host = "127.0.0.1")
+        val server = startWeftServer(
+            log, ServerConfig(setOf(token, "second-token"), now = clock), port = port, host = "127.0.0.1",
+            blobs = blobs?.let { BlobFiles(it, maxBlobBytes = 60_000) },
+        )
         val actual = server.engine.resolvedConnectors().first().port
         Running(log, server, "http://127.0.0.1:$actual").also { running -> closers += { running.server.stop(50, 200); running.log.close() } }
     }
@@ -453,5 +463,89 @@ class ServerTest {
             SyncEngine(fresh, transport, dev.weft.engine.SyncConfig(snapshotPageSize = 1)).syncOnce()
             assertEquals(phone.snapshot(), fresh.snapshot(), format.name)
         }
+    }
+
+    // --- Blobs ------------------------------------------------------------------------------
+
+    private fun blobDirectory(): java.io.File = Files.createTempDirectory("weft-server-blobs").toFile().also { it.deleteOnExit() }
+
+    @Test
+    fun aFileTravelsThroughTheRealServerInPiecesAndIsVerified(): Unit = runBlocking {
+        val running = start(blobs = blobDirectory())
+        val bytes = kotlin.random.Random(4).nextBytes(50_000)
+        val sender = BlobSync(MemoryBlobStorage(), KtorBlobTransport(running.url, token).also { closers += { it.close() } }, chunkBytes = 8_000)
+        val receiver = BlobSync(MemoryBlobStorage(), KtorBlobTransport(running.url, token).also { closers += { it.close() } }, chunkBytes = 7_000)
+        val ref = sender.add(bytes, "image/png")
+        assertFailsWith<BlobNotFoundException> { receiver.fetch(ref) }
+        assertEquals(1, sender.uploadPending())
+        assertTrue(bytes.contentEquals(receiver.fetch(ref)))
+        // Uploading something the server already has costs one status request and no data.
+        val again = BlobSync(MemoryBlobStorage(), KtorBlobTransport(running.url, token).also { closers += { it.close() } })
+        again.add(bytes)
+        assertEquals(1, again.uploadPending())
+    }
+
+    @Test
+    fun theBlobRoutesEnforceOffsetsHashesSizesAndTokens(): Unit = runBlocking {
+        val directory = blobDirectory()
+        val running = start(blobs = directory)
+        val bytes = kotlin.random.Random(5).nextBytes(1_000)
+        val hash = Sha256.hex(bytes)
+        val transport = KtorBlobTransport(running.url, token).also { closers += { it.close() } }
+
+        assertEquals(BlobStatus(0, false), transport.status(hash))
+        assertEquals(BlobStatus(400, false), transport.upload(hash, 0, bytes.copyOf(400)))
+        // A piece at the wrong place is refused and the reply says where the server stands.
+        assertEquals(BlobStatus(400, false), transport.upload(hash, 700, bytes.copyOfRange(700, 1_000)))
+        assertEquals(BlobStatus(400, false), transport.upload(hash, 0, bytes.copyOf(400)), "a repeated piece is not stored twice")
+        // Completing early fails the hash check and discards what was collected.
+        assertFailsWith<BlobCorruptException> { transport.complete(hash) }
+        assertEquals(BlobStatus(0, false), transport.status(hash))
+        assertFailsWith<BlobNotFoundException> { transport.download(hash, 0, 10) }
+
+        transport.upload(hash, 0, bytes)
+        assertEquals(BlobStatus(1_000, true), transport.complete(hash))
+        assertEquals(BlobStatus(1_000, true), transport.complete(hash), "completing twice is harmless")
+        assertEquals(BlobStatus(1_000, true), transport.upload(hash, 0, bytes), "so is sending it again")
+        assertTrue(bytes.copyOfRange(990, 1_000).contentEquals(transport.download(hash, 990, 500)))
+        assertEquals(0, transport.download(hash, 5_000, 10).size)
+        assertTrue(java.io.File(directory, hash).isFile)
+
+        // A blob larger than the limit (60,000 bytes here) is refused piece by piece.
+        val big = Sha256.hex(byteArrayOf(1))
+        transport.upload(big, 0, ByteArray(50_000))
+        val tooLarge = assertFailsWith<TransportException> { transport.upload(big, 50_000, ByteArray(20_000)) }
+        assertEquals(413, tooLarge.status)
+        transport.discard(big)
+        assertEquals(BlobStatus(0, false), transport.status(big))
+
+        assertEquals(HttpStatusCode.Unauthorized, http.get("${running.url}/v1/blobs/$hash/status").status)
+        assertEquals(HttpStatusCode.Unauthorized, http.get("${running.url}/v1/blobs/$hash").status)
+        assertEquals(HttpStatusCode.BadRequest, http.get("${running.url}/v1/blobs/not-a-hash/status?token=$token").status)
+        assertEquals(HttpStatusCode.BadRequest, http.get("${running.url}/v1/blobs/..%2F..%2Fsecret?token=$token").status)
+        val denied = assertFailsWith<TransportException> { KtorBlobTransport(running.url, "wrong").also { closers += { it.close() } }.status(hash) }
+        assertTrue(!denied.retryable)
+
+        // A server started without a blob directory says so.
+        val plain = start()
+        val disabled = assertFailsWith<TransportException> { KtorBlobTransport(plain.url, token).also { closers += { it.close() } }.status(hash) }
+        assertEquals(404, disabled.status)
+    }
+
+    @Test
+    fun anUploadResumesAfterTheServerRestarts(): Unit = runBlocking {
+        val directory = blobDirectory()
+        val bytes = kotlin.random.Random(6).nextBytes(30_000)
+        val storage = MemoryBlobStorage()
+        val first = start(blobs = directory)
+        val ref = BlobSync(storage, KtorBlobTransport(first.url, token).also { closers += { it.close() } }).add(bytes)
+        KtorBlobTransport(first.url, token).also { closers += { it.close() } }.upload(ref.hash, 0, bytes.copyOf(12_000))
+        first.server.stop(50, 200); first.log.close()
+
+        val second = start(blobs = directory)
+        val transport = KtorBlobTransport(second.url, token).also { closers += { it.close() } }
+        assertEquals(BlobStatus(12_000, false), transport.status(ref.hash), "what was uploaded before the restart is still there")
+        assertEquals(1, BlobSync(storage, transport, chunkBytes = 10_000).uploadPending())
+        assertTrue(bytes.contentEquals(BlobSync(MemoryBlobStorage(), transport).fetch(ref)))
     }
 }

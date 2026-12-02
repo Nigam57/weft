@@ -34,6 +34,10 @@ First version. Nothing has been published yet.
   default, `WEFT_LOG_RETENTION_HOURS`). A new replica, or one away for longer than that, starts
   from the snapshot; its unsent edits are kept. `SyncStore.applySnapshot` and
   `Transport.snapshot` are new.
+- Files: `BlobRef`, `BlobSync`, `BlobStorage` (`MemoryBlobStorage`, `FileBlobStorage`) and
+  `BlobTransport` in `weft-engine`, `KtorBlobTransport`, and blob routes with an on-disk store
+  in `weft-server` (`WEFT_BLOBS`, `WEFT_MAX_BLOB_MB`). Uploads and downloads resume and are
+  verified by SHA-256. `SyncEngine` uploads files before the ops that mention them.
 - Multi-value register: `MvRegister` in `weft-core`, `WriteScope.setKeepingConflicts` and
   `Entity.values` in `weft-engine`, `@SyncKeepConflicts` columns with `RoomSyncStore.conflicts`
   and `resolveConflict` in `weft-room`.

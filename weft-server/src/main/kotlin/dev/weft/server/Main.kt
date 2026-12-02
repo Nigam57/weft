@@ -12,14 +12,16 @@ import org.slf4j.LoggerFactory
  *
  * @param port the port to listen on; 0 picks a free one (read it back from the engine).
  * @param host the interface to bind.
+ * @param blobs where to keep uploaded files, or null to run without blob support.
  */
 public fun startWeftServer(
     log: OpLog,
     config: ServerConfig,
     port: Int = 8080,
     host: String = "0.0.0.0",
+    blobs: BlobFiles? = null,
 ): EmbeddedServer<NettyApplicationEngine, NettyApplicationEngine.Configuration> =
-    embeddedServer(Netty, port = port, host = host) { weftModule(log, config) }.start(wait = false)
+    embeddedServer(Netty, port = port, host = host) { weftModule(log, config, blobs) }.start(wait = false)
 
 /**
  * Runs the reference server, configured from environment variables:
@@ -31,6 +33,8 @@ public fun startWeftServer(
  * | `WEFT_TOKENS` | `dev-token` | comma-separated bearer tokens |
  * | `WEFT_MAX_DRIFT_MS` | `60000` | how far in the future an op's timestamp may be |
  * | `WEFT_LOG_RETENTION_HOURS` | `720` | how long ops stay in the log; `0` keeps them for ever |
+ * | `WEFT_BLOBS` | `weft-blobs` | directory for uploaded files; empty disables blobs |
+ * | `WEFT_MAX_BLOB_MB` | `100` | the largest file accepted |
  */
 public fun main() {
     val logger = LoggerFactory.getLogger("dev.weft.server")
@@ -51,7 +55,10 @@ public fun main() {
     }
 
     val log = OpLog(database)
-    val server = startWeftServer(log, ServerConfig(tokens, maxDrift, logRetentionMillis = retention), port)
+    val blobDirectory = System.getenv("WEFT_BLOBS") ?: "weft-blobs"
+    val maxBlobBytes = (System.getenv("WEFT_MAX_BLOB_MB")?.toLongOrNull()?.takeIf { it > 0 } ?: 100L) * 1024 * 1024
+    val blobs = if (blobDirectory.isBlank()) null else BlobFiles(java.io.File(blobDirectory), maxBlobBytes)
+    val server = startWeftServer(log, ServerConfig(tokens, maxDrift, logRetentionMillis = retention), port, blobs = blobs)
     logger.info(
         "Weft server listening on port {} with database '{}' ({} entities, {} ops in the log)", port, database, log.entityCount(), log.size(),
     )

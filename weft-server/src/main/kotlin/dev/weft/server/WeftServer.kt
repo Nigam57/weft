@@ -1,5 +1,11 @@
 package dev.weft.server
 
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.Dispatchers
+import io.ktor.server.routing.delete
+import io.ktor.server.routing.put
+import dev.weft.core.protocol.BlobStatus
+import dev.weft.core.Sha256
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.delay
 import dev.weft.core.protocol.SnapshotResponse
@@ -93,12 +99,19 @@ public data class ServerConfig(
  * | `GET /v1/collections/{collection}/ops?since=&limit=` | pull one collection's ops |
  * | `GET /v1/snapshot?limit=&afterCollection=&afterEntity=` | a page of the merged state |
  * | `WS /v1/live?node=&cursor=&token=` | live feed of other replicas' ops; also accepts pushes |
+ * | `GET /v1/blobs/{hash}/status` | how much of a blob the server holds |
+ * | `PUT /v1/blobs/{hash}?offset=` | append a piece to an upload |
+ * | `POST /v1/blobs/{hash}/complete` | verify an upload and make the blob available |
+ * | `DELETE /v1/blobs/{hash}/partial` | discard an unfinished upload |
+ * | `GET /v1/blobs/{hash}?offset=&length=` | read a piece of a blob |
+ *
+ * The blob routes answer 404 unless a [BlobFiles] store is given.
  *
  * HTTP bodies are JSON or CBOR, chosen by `Content-Type` and `Accept`. WebSocket frames are JSON
  * text. Authenticate with `Authorization: Bearer <token>`, or `?token=` where headers cannot be
  * set (browser WebSockets).
  */
-public fun Application.weftModule(log: OpLog, config: ServerConfig) {
+public fun Application.weftModule(log: OpLog, config: ServerConfig, blobs: BlobFiles? = null) {
     install(WebSockets) {
         pingPeriod = 20.seconds
         maxFrameSize = config.maxBodyBytes
@@ -108,6 +121,8 @@ public fun Application.weftModule(log: OpLog, config: ServerConfig) {
             anyHost()
             allowMethod(HttpMethod.Get)
             allowMethod(HttpMethod.Post)
+            allowMethod(HttpMethod.Put)
+            allowMethod(HttpMethod.Delete)
             allowHeader(HttpHeaders.Authorization)
             allowHeader(HttpHeaders.ContentType)
             allowHeader(HttpHeaders.Accept)
@@ -158,6 +173,42 @@ public fun Application.weftModule(log: OpLog, config: ServerConfig) {
             call.reply(SnapshotResponse.serializer(), log.snapshot(after, limit.coerceAtMost(config.maxBatch)))
         }
         get("/v1/ops") { call.pull(log, config, collection = null) }
+        get("/v1/blobs/{hash}/status") {
+            val (store, hash) = call.blob(config, blobs) ?: return@get
+            call.replyBlob(store.status(hash))
+        }
+        put("/v1/blobs/{hash}") {
+            val (store, hash) = call.blob(config, blobs) ?: return@put
+            val offset = call.request.queryParameters["offset"]?.toLongOrNull()?.takeIf { it >= 0 }
+                ?: return@put call.fail(HttpStatusCode.BadRequest, "bad_request", "offset must be a number >= 0")
+            val body = call.receiveChannel().readBuffer(config.maxBodyBytes + 1).readByteArray()
+            if (body.size > config.maxBodyBytes) return@put call.fail(HttpStatusCode.PayloadTooLarge, "too_large", "A piece may be at most ${config.maxBodyBytes} bytes")
+            when (val result = withContext(Dispatchers.IO) { store.append(hash, offset, body) }) {
+                is BlobFiles.Appended.Stored -> call.replyBlob(result.status)
+                is BlobFiles.Appended.WrongOffset -> call.replyBlob(result.status, HttpStatusCode.Conflict)
+                BlobFiles.Appended.TooLarge -> call.fail(HttpStatusCode.PayloadTooLarge, "too_large", "A blob may be at most ${store.maxBlobBytes} bytes")
+            }
+        }
+        post("/v1/blobs/{hash}/complete") {
+            val (store, hash) = call.blob(config, blobs) ?: return@post
+            val status = withContext(Dispatchers.IO) { store.complete(hash) }
+                ?: return@post call.fail(HttpStatusCode.UnprocessableEntity, "hash_mismatch", "The uploaded bytes do not hash to $hash; they were discarded")
+            call.replyBlob(status)
+        }
+        delete("/v1/blobs/{hash}/partial") {
+            val (store, hash) = call.blob(config, blobs) ?: return@delete
+            call.replyBlob(store.discard(hash))
+        }
+        get("/v1/blobs/{hash}") {
+            val (store, hash) = call.blob(config, blobs) ?: return@get
+            val query = call.request.queryParameters
+            val offset = query["offset"]?.let { it.toLongOrNull()?.takeIf { n -> n >= 0 } ?: return@get call.fail(HttpStatusCode.BadRequest, "bad_request", "offset must be a number >= 0") } ?: 0L
+            val length = query["length"]?.let { it.toIntOrNull()?.takeIf { n -> n >= 0 } ?: return@get call.fail(HttpStatusCode.BadRequest, "bad_request", "length must be a number >= 0") }
+                ?: config.maxBodyBytes.toInt()
+            val bytes = withContext(Dispatchers.IO) { store.read(hash, offset, minOf(length.toLong(), config.maxBodyBytes).toInt()) }
+                ?: return@get call.fail(HttpStatusCode.NotFound, "not_found", "No complete blob $hash")
+            call.respondBytes(bytes, ContentType.Application.OctetStream)
+        }
 
         get("/v1/collections/{collection}/ops") { call.pull(log, config, collection = call.parameters["collection"]) }
 
@@ -232,6 +283,19 @@ private suspend fun ApplicationCall.pull(log: OpLog, config: ServerConfig, colle
         NodeId(it)
     }
     reply(PullResponse.serializer(), log.read(since, limit.coerceAtMost(config.maxBatch), exclude, collection))
+}
+
+/** Checks the token, that blobs are enabled and that the path names a blob. Answers and returns null if not. */
+private suspend fun ApplicationCall.blob(config: ServerConfig, blobs: BlobFiles?): Pair<BlobFiles, String>? {
+    if (!authorized(config)) { fail(HttpStatusCode.Unauthorized, "unauthorized", "Missing or invalid token"); return null }
+    if (blobs == null) { fail(HttpStatusCode.NotFound, "blobs_disabled", "This server does not store blobs"); return null }
+    val hash = parameters["hash"].orEmpty()
+    if (!Sha256.isHex(hash)) { fail(HttpStatusCode.BadRequest, "bad_request", "A blob is named by 64 lowercase hex digits"); return null }
+    return blobs to hash
+}
+
+private suspend fun ApplicationCall.replyBlob(status: BlobStatus, code: HttpStatusCode = HttpStatusCode.OK) {
+    respondBytes(WeftCodec.json.encodeToString(BlobStatus.serializer(), status).encodeToByteArray(), ContentType.Application.Json, code)
 }
 
 private fun ApplicationCall.authorized(config: ServerConfig): Boolean {

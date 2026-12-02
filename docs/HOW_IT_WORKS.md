@@ -242,6 +242,27 @@ nothing.
 
 So a first sync costs time in proportion to the amount of data, not to how often it was edited.
 
+### Files
+
+A photo does not belong in an op: ops are replayed, merged and kept, and a megabyte in each would
+make all of that slow. So a file ("blob") is stored apart from the data, and the data holds a
+small **reference** to it: the SHA-256 of the content, its size and its type, as text in an
+ordinary column. The reference syncs like any value. The bytes move separately:
+
+- **Upload** happens at the start of a sync round, before ops are pushed, so a reference never
+  reaches another device before the server has the file. It goes in pieces. Before sending, the
+  device asks the server how much it already holds and continues from there, so a dropped
+  connection costs at most one piece. When everything is there, the server hashes what it
+  collected and only then makes the file available.
+- **Download** happens when the app asks for a file, not before: a list of a thousand cards does
+  not need a thousand attachments. It also goes in pieces, continues after the bytes already on
+  the device, and is hashed before it counts.
+
+Naming a file by its hash gives three things for free. The same file is stored and sent once,
+however many rows mention it. Every transfer can be verified by the receiver. And a file never
+changes, so there is nothing to merge: replacing a picture means adding the new one and writing
+its reference, which is an ordinary last-writer-wins write.
+
 ### Local state: confirmed and pending
 
 Each store keeps two things per row: the state built from ops the **server has confirmed**, and

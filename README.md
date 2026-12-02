@@ -230,6 +230,8 @@ Read these before adopting it. The reasoning is in [docs/HOW_IT_WORKS.md](docs/H
 - Last-writer-wins keeps one of two concurrent edits to the same field. Mark a column
   `@SyncKeepConflicts` to be handed both instead. For long text use
   `@SyncText`, which merges them. It is plain text only.
+- Files are held in memory while they are added or fetched, so they suit photos and documents,
+  not video, and the server never deletes a file.
 - Deleted rows, removed set elements and deleted text leave small tombstones that are never
   pruned, on devices and on the server.
 - One token grants access to one shared data set. No per-user permissions yet.

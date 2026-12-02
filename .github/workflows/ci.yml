@@ -4,7 +4,14 @@ on:
   push:
     branches: [main]
   pull_request:
-
+  # Run by hand to include macOS, which is left out of ordinary runs because it uses ten times
+  # the minutes on a private repository.
+  workflow_dispatch:
+    inputs:
+      macos:
+        description: Also build and test on macOS
+        type: boolean
+        default: true
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -19,7 +26,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [ubuntu-latest, windows-latest]
+        os: ${{ fromJSON(inputs.macos && '["ubuntu-latest","windows-latest","macos-latest"]' || '["ubuntu-latest","windows-latest"]') }}
     steps:
       - uses: actions/checkout@v4
 

@@ -76,5 +76,12 @@ Nothing was installed: no JDK, SDK package, emulator image, Gradle distribution,
   a folder it created. A final audit found it; it was moved to `D:\dev\kotlin`, and
   `scripts/env.ps1` now redirects it.
 
-The Android SDK itself was not modified: platform 37, which the build compiles against, was
-already installed.
+The Android SDK itself was not modified by this project: platform 37, which the build compiles
+against, was already installed.
+
+## Moved by the owner on 2026-12-02
+
+Later the same day the owner had the Android SDK moved from `C:\Users\Nigam\AppData\Local\Android\Sdk`
+to `D:\Android\Sdk`, and the emulator images to `D:\Android\avd` (their `.ini` files stay in
+`C:\Users\Nigam\.android\avd`). `scripts/env.ps1` looks in `D:\Android\Sdk` first and still falls
+back to the old path. Verified afterwards: all tests, and a full rebuild of the Android demo.

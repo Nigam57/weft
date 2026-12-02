@@ -32,6 +32,9 @@ import kotlinx.coroutines.withTimeoutOrNull
  * ignores ops it already has, and the store ignores ops it has already merged. That is what lets
  * the engine simply start the round again after any failure, at any point, without bookkeeping.
  *
+ * Give it a [BlobSync] and each round also uploads the files added since the last one, before
+ * the ops that refer to them.
+ *
  * [start] runs rounds for as long as its scope lives: when local writes appear, when the
  * transport's live channel delivers remote ops, on a poll timer if there is no live channel, and
  * after failures with exponential backoff and jitter. While [Connectivity] reports offline it
@@ -44,6 +47,7 @@ public class SyncEngine(
     private val connectivity: Connectivity = Connectivity.AlwaysOnline,
     private val wallClock: WallClock = WallClock.System,
     private val random: Random = Random.Default,
+    private val blobs: BlobSync? = null,
 ) {
     private val mutableState = MutableStateFlow(SyncState())
     private val roundMutex = Mutex()
@@ -61,6 +65,8 @@ public class SyncEngine(
     public suspend fun syncOnce(): SyncResult = roundMutex.withLock {
         store.prepareSync()
         val node = store.node()
+        // Files first: a reference must not reach other devices before the server has the bytes.
+        blobs?.uploadPending()
         val (pushed, rejected) = pushAll(node)
         val pulled = pullAll(node)
         mutableState.update { it.copy(lastSyncedAt = wallClock.nowMillis(), lastError = null, failedAttempts = 0) }

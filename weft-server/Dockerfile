@@ -12,7 +12,7 @@ RUN useradd --system --create-home weft && mkdir /data && chown weft /data
 WORKDIR /app
 COPY build/install/weft-server/ /app/
 
-ENV PORT=8080     WEFT_DB=/data/weft-server.db
+ENV PORT=8080 WEFT_DB=/data/weft-server.db WEFT_BLOBS=/data/blobs
 VOLUME /data
 EXPOSE 8080
 USER weft
