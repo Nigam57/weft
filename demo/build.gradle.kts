@@ -66,6 +66,7 @@ kotlin {
             implementation(project(":weft-server"))
             implementation(project(":weft-testing"))
             implementation(libs.kotlinx.coroutines.test)
+            implementation(libs.compose.ui.test)
         }
     }
 

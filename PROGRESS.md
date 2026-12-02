@@ -3,7 +3,7 @@
 **Read this first in every session**, then `docs/DECISIONS.md` and `git log -20`. Continue from
 "Next step". Never redo finished work. Run `. .\scripts\env.ps1` before any command.
 
-## Current milestone: M11 (UI tests for notes typing and drag and drop)
+## Current milestone: M12 (multi-value register)
 
 ## Next step
 
@@ -45,7 +45,7 @@ green on the private repo `Nigam57/weft`).
   - [ ] Multi-value register (now M12)
 - [x] **M9** Log compaction and snapshots
 - [x] **M10** Squash text keystroke ops
-- [ ] **M11** UI tests for notes typing and drag and drop
+- [x] **M11** UI tests for notes typing and drag and drop
 - [ ] **M12** Multi-value register
 - [ ] **M13** Blob sync
 - [ ] **M14** Text leftovers (pruning, Room table) if still justified
@@ -58,8 +58,7 @@ green on the private repo `Nigam57/weft`).
 - Compose Multiplatform is pinned to 1.12.2: 1.13.0 needs Android platform 37.1, which is not installed.
 - Library modules compile against API 37 (required by current OkHttp and Compose); platform 37 is installed.
 - The Docker image has never been built (the daemon was not running).
-- Drag and drop has never been tried by hand; only the move logic is tested.
-- The demo's notes text box (typing, cursor handling while remote edits arrive) has not been used by hand.
+- Typing in the notes box and dragging cards are covered by `BoardUiTest` (Desktop, synthetic input), not by a person or on a phone.
 - Demo databases made before the notes column are wiped on first start (destructive migration).
 - macOS is untested. CI covers Windows and Linux.
 - Use `.\scripts\gw.ps1 <tasks>` to run Gradle: it sources the environment and logs to `D:\dev\tmp\gradle-last.log`.
@@ -77,7 +76,7 @@ Run `.\scripts\gw.ps1 allTests :weft-ksp:test :weft-server:test :demo:jvmTest`, 
 | weft-testing | 14 | JVM, Android host, JS, Wasm |
 | weft-room | 21 | JVM (needs the bundled SQLite driver) |
 | weft-server | 17 | JVM, against a real server on a local port |
-| demo | 1 | JVM, renders the UI off screen |
+| demo | 4 | JVM, renders the UI off screen |
 
 ## Session log
 
@@ -92,3 +91,4 @@ Run `.\scripts\gw.ps1 allTests :weft-ksp:test :weft-server:test :demo:jvmTest`, 
 - 2026-12-02: Text CRDT reworked for long texts (decisions 50 to 54). Doubles made bit-exact in JSON (decision 55).
 - 2026-12-02: M9 done. Server keeps merged state, serves snapshots, trims its log; clients bootstrap and resync from snapshots (decisions 57 to 61).
 - 2026-12-02: M10 done. Keystroke ops are squashed in both stores (decision 62).
+- 2026-12-02: M11 done. `BoardUiTest` drives typing, a remote edit into an open box, and drag and drop.

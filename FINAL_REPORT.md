@@ -12,7 +12,7 @@ Status on 2026-12-02. Milestones M0 to M7 are done. Of M8 (stretch), collaborati
 | `weft-engine`: sync engine, backoff, live channel, in-memory store, schedulers | Done | 17 tests on all four targets, incl. crash/restart and virtual-time backoff |
 | `weft-room` + `weft-ksp`: annotations, KSP, Room 3 store | Done | 19 JVM tests through real DAOs and SQLite; Android target compiles and runs in the demo |
 | `weft-transport-ktor` + `weft-server` | Done | 17 tests against a real server on a local port, incl. a server restart mid-sync, snapshots, a trimmed log and upgrading an old database |
-| `weft-compose` + demo | Done | Scenario test with real Room clients and a real server; UI rendered off screen |
+| `weft-compose` + demo | Done | Scenario test with real Room clients and a real server, UI rendered off screen; 3 UI tests that type, drag and click in the real UI |
 | Desktop demo | Done | Packaged app launched; a card pushed over HTTP appeared in its Room database |
 | Android demo | Done | APK installed on the existing emulator; app showed "Synced, live" and a card pushed from elsewhere |
 | Web demo (Wasm) | Done, experimental | Loaded in headless Chrome; rendered and reported "Synced, live" |
@@ -50,11 +50,9 @@ Totals: 141 tests, 447 executions across targets, all passing
   off-screen rendering test runs only on Windows in CI.
 - **The Docker image has not been built.** Docker Desktop was not running. The Dockerfile is
   short, but it is unproven.
-- **The notes text box has not been typed into by hand.** The merge is tested through the
-  repositories; the box itself (saving per keystroke, keeping the cursor when remote edits
-  arrive) was only compiled and rendered.
-- **Drag and drop has not been tried by hand.** Moves are tested through the repository and the
-  "Move" buttons; the pointer gesture itself was only compiled.
+- **The UI has been driven by tests, not by a person.** `BoardUiTest` types into the notes box
+  key by key, merges a remote edit into the open box, and drags a card to another list with
+  touch events, on the Desktop build. It has not been done with a real mouse, nor on a phone.
 - **The web demo was only checked in headless Chrome** (it renders and connects), not clicked through.
 - **No Android instrumented tests.** Android logic runs as host tests, plus one manual run on the emulator.
 - **`weft-ksp` has no unit tests of its own.** It is exercised by compiling `weft-room`'s tests
@@ -116,8 +114,8 @@ To resume work in a later session: read `PROGRESS.md`, `docs/DECISIONS.md` and `
    create a GPG key, add four repository secrets, then push a tag such as `v0.1.0`.
 4. **Optional: record a nicer demo.** The GIF is generated and real, but a screen recording of
    you dragging cards in two windows would sell it better. Save it over `docs/assets/demo.gif`.
-5. **Try the drag and drop and the notes field by hand** with `.\scripts\demo.ps1`, since that is the one interaction
-   I could not exercise.
+5. **Use the demo yourself for five minutes** with `.\scripts\demo.ps1`. Typing and dragging are
+   covered by UI tests, but how it feels is not something a test can tell.
 
 ## Disk use
 
