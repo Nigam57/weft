@@ -99,12 +99,14 @@ public sealed interface Change {
 
     /**
      * Inserts [text] into a collaborative text field, after the character [after] (null for the
-     * start of the text). The op's timestamp identifies the inserted characters.
+     * start of the text). The inserted characters are numbered from [start] and belong to the
+     * op's origin replica.
      */
     @Serializable
     @SerialName("tin")
     public data class TextInsert(
         @SerialName("f") public val field: String,
+        @SerialName("s") public val start: Long,
         @SerialName("a") public val after: TextId? = null,
         @SerialName("t") public val text: String,
     ) : Change

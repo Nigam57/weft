@@ -58,8 +58,8 @@ public object Ops {
      *   character the text is anchored to.
      */
     public fun insertText(id: Hlc, key: EntityKey, field: String, index: Int, text: String, current: EntityState?): Op {
-        val anchor = (current?.texts?.get(field) ?: TextCrdt.Empty).anchorFor(index)
-        return Op(id, key.collection, key.entity, Change.TextInsert(field, anchor, text))
+        val known = current?.texts?.get(field) ?: TextCrdt.Empty
+        return Op(id, key.collection, key.entity, Change.TextInsert(field, known.nextSeq, known.anchorFor(index), text))
     }
 
     /**

@@ -214,7 +214,7 @@ Where the others are the better choice:
   have the final say on every write. They are production systems with years of use.
 - **Firestore** if you want no servers at all and document-level last-write-wins is enough.
 - **Automerge** if your data is a document with history and branching, such as a collaborative
-  editor. Weft's text type is plain text, sized for notes rather than long documents.
+  editor. Weft's text type is plain text without formatting.
 - **Weft** if you have a Kotlin Multiplatform app on Room, want it to work offline, and want
   concurrent edits merged rather than overwritten, with a backend small enough to read in an
   afternoon.
@@ -227,7 +227,7 @@ Read these before adopting it. The reasoning is in [docs/HOW_IT_WORKS.md](docs/H
 - CRDTs make devices agree; they cannot enforce rules across rows such as uniqueness or
   "never below zero". Enforce those on a server.
 - Last-writer-wins keeps one of two concurrent edits to the same field. For long text use
-  `@SyncText`, which merges them; it is plain text only, and it keeps every character ever typed.
+  `@SyncText`, which merges them. It is plain text only, and every keystroke is an op in the log.
 - The server keeps the full op log and new devices replay it. No compaction yet.
 - One token grants access to one shared data set. No per-user permissions yet.
 - Synced tables need a single-column primary key, and schema changes beyond adding nullable

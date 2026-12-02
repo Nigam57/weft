@@ -110,4 +110,19 @@ class CodecTest {
         assertEquals(Value.Null, Value.of(null as String?))
         assertEquals(7L, Value.of(7).longOrNull)
     }
+
+    @Test
+    fun doublesKeepEveryBitInBothFormats() {
+        val values = listOf(0.1, -8.913604396548093e307, Double.MIN_VALUE, Double.MAX_VALUE, -0.0, 1e-320, Double.NaN, Double.NEGATIVE_INFINITY, 1.0 / 3)
+        for (value in values) {
+            val op = Ops.assign(Hlc(1, 0, NodeId("a")), EntityKey("c", "e"), "f", Value.Real(value))
+            for (format in WireFormat.entries) {
+                val back = (WeftCodec.decodeOp(WeftCodec.encodeOp(op, format), format).change as Change.Assign).value as Value.Real
+                assertEquals(value.toRawBits(), back.value.toRawBits(), "$value in $format")
+            }
+        }
+        // A plain JSON number, as a person or another tool would write it, is still read.
+        val plain = """{"id":"000000000001-0000-a","c":"c","e":"e","ch":{"k":"set","f":"f","v":{"k":"r","value":2.5}}}"""
+        assertEquals(Value.Real(2.5), (WeftCodec.decodeOp(plain.encodeToByteArray(), WireFormat.Json).change as Change.Assign).value)
+    }
 }

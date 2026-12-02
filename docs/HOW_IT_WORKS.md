@@ -87,7 +87,7 @@ Skew *within* the tolerance is harmless for convergence. It only biases which ed
 | Tombstone | deleting rows | a last-writer-wins "deleted" flag | see below |
 | PN-counter | likes, votes, stock | per device, keep the larger running total | all increments count |
 | OR-Set | tags, members | union of adds and of removed tags | add wins over remove |
-| Text | notes, descriptions | union of inserted runs and of removed characters | both edits are kept |
+| Text | notes, descriptions, documents | union of inserted characters and of removed ones | both edits are kept |
 | Ordered list | board order, playlists | a fractional-index key in a LWW register | moves of different items both apply |
 
 ### Last-writer-wins register
@@ -128,21 +128,34 @@ A register is the wrong tool for a paragraph: if Alice fixes a typo at the start
 sentence at the end, one of them loses everything they typed. A `@SyncText` column is a sequence
 CRDT instead (a Replicated Growable Array, in its tree form).
 
-- Every character has a permanent id: the stamp of the op that typed it, plus its offset in that
-  op. An insert says "this run of characters goes after character X", not "at position 7", so it
-  still means the same thing after other people's edits have shifted everything.
-- A delete names the characters it removes. They are marked, not erased, so an insert anchored to
-  a deleted character still has somewhere to go.
-- To read the text, walk the tree of "typed after" links. Where two runs were typed after the
-  same character, the one with the later stamp comes first. That rule depends only on the set of
-  inserts and deletes, so every device that has the same ops shows the same text.
+- Every character has a permanent id: the device that typed it and a number. A device numbers
+  each character one above the highest number it has seen in that text, so anything typed after
+  seeing a character has a higher number than it.
+- An insert says "these characters go after character X", not "at position 7", so it still means
+  the same thing after other people's edits have shifted everything.
+- A delete names the characters it removes. Their numbers are remembered, so an insert anchored
+  to a deleted character still has somewhere to go, but their content is dropped at once.
+- To read the text, walk the tree of "typed after" links. Where several characters were typed
+  after the same one, the one with the higher id comes first. That rule depends only on the set
+  of inserts and deletes, so every device that has the same ops shows the same text.
 
-The state is just two growing sets, inserted runs and removed characters, and merging is their
+The state is just two growing sets, inserted characters and removed numbers, and merging is their
 union. So text merges like every other type: in any order, with duplicates, with no extra
 protocol. A run whose anchor has not arrived yet is kept and stays hidden until it does.
 
 Text typed in one go stays together. Two people typing at the same spot get one run after the
 other, never letters shuffled together.
+
+Three things keep long texts cheap:
+
+- **Runs.** Characters a device types one after another get consecutive numbers, so they are
+  stored as one run: a start number and a string. A paragraph typed straight through costs
+  little more than its own bytes however many keystrokes it took, and the state is the same
+  whether those keystrokes arrived one by one, out of order or twice.
+- **No deleted content.** Of a deleted stretch only a range of numbers remains.
+- **Editing in place.** An edit numbered above everything already there (every local keystroke,
+  and remote edits arriving in order) is spliced into the visible text directly. Only an edit
+  that arrives out of order makes Weft walk the tree again.
 
 Apps do not have to speak in inserts and deletes. A text box or an `UPDATE` only says "the text
 is now this", so Weft compares it with the text it has, keeps the common beginning and end, and
@@ -218,9 +231,9 @@ Weft makes choices that are right for many apps and wrong for some.
   server, or model them so that they merge (reservations instead of a shared stock number).
 - **Last writer wins loses the earlier edit of the same field.** That is right for a checkbox and
   wrong for a paragraph, which is what the text type is for.
-- **Text is plain and never shrinks.** There is no formatting, and deleted characters are kept
-  as tombstones, so a field's stored state grows with every character ever typed. It suits
-  notes and descriptions, not book-length documents; `docs/BENCHMARKS.md` has the numbers.
+- **Text is plain, and its skeleton never shrinks.** There is no formatting. Deleted content is
+  dropped, but the numbering of deleted stretches and the op for every keystroke are kept, so a
+  field that is edited for years keeps growing slowly. `docs/BENCHMARKS.md` has the numbers.
 - **Time decides.** Within the drift tolerance, a device with a fast clock wins ties.
 - **History grows.** The server keeps every op, and OR-Sets and text fields remember what was removed. Compaction is
   on the roadmap; `docs/BENCHMARKS.md` shows the growth.

@@ -109,7 +109,7 @@ public fun Op.toDelta(): EntityState = when (val change = change) {
     is Change.SetAdd -> EntityState(sets = mapOf(change.field to OrSet.addDelta(change.element, id)), updatedAt = id)
     is Change.SetRemove -> EntityState(sets = mapOf(change.field to OrSet.removeDelta(change.tags)), updatedAt = id)
     is Change.TextInsert -> EntityState(
-        texts = mapOf(change.field to TextCrdt.insertDelta(id, change.after, change.text)),
+        texts = mapOf(change.field to TextCrdt.insertDelta(origin, change.start, change.after, change.text)),
         updatedAt = id,
     )
     is Change.TextRemove -> EntityState(texts = mapOf(change.field to TextCrdt.removeDelta(change.spans)), updatedAt = id)

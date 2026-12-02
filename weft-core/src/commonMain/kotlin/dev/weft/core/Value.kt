@@ -1,7 +1,17 @@
 package dev.weft.core
 
+import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.descriptors.PrimitiveKind
+import kotlinx.serialization.descriptors.PrimitiveSerialDescriptor
+import kotlinx.serialization.descriptors.SerialDescriptor
+import kotlinx.serialization.encoding.Decoder
+import kotlinx.serialization.encoding.Encoder
+import kotlinx.serialization.json.JsonDecoder
+import kotlinx.serialization.json.JsonEncoder
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.double
 
 /**
  * A scalar that can be stored in a synced field, set or counter.
@@ -33,7 +43,9 @@ public sealed interface Value : Comparable<Value> {
     /** A 64-bit float. */
     @Serializable
     @SerialName("r")
-    public data class Real(public val value: Double) : Value
+    public data class Real(
+        @Serializable(with = ExactDoubleSerializer::class) public val value: Double,
+    ) : Value
 
     /** A string. Also used for enums. */
     @Serializable
@@ -120,3 +132,30 @@ public val Value.doubleOrNull: Double? get() = (this as? Value.Real)?.value
 
 /** The boolean content, or null if this is not a [Value.Bool]. */
 public val Value.booleanOrNull: Boolean? get() = (this as? Value.Bool)?.value
+
+/**
+ * Serializes a double so that every platform reads back exactly the bits that were written.
+ *
+ * Binary formats already do. In JSON a double is decimal text, and not every platform converts
+ * the extremes of the range to text and back without changing the last bit, which would let two
+ * replicas hold different values for the same write. So in JSON the value travels as the 16 hex
+ * digits of its IEEE 754 bits, in a string. A plain JSON number is still accepted when reading.
+ */
+internal object ExactDoubleSerializer : KSerializer<Double> {
+    override val descriptor: SerialDescriptor = PrimitiveSerialDescriptor("dev.weft.core.ExactDouble", PrimitiveKind.DOUBLE)
+
+    override fun serialize(encoder: Encoder, value: Double) {
+        if (encoder is JsonEncoder) encoder.encodeString(value.toRawBits().toULong().toString(16).padStart(16, '0'))
+        else encoder.encodeDouble(value)
+    }
+
+    override fun deserialize(decoder: Decoder): Double {
+        if (decoder !is JsonDecoder) return decoder.decodeDouble()
+        val element = decoder.decodeJsonElement()
+        require(element is JsonPrimitive) { "Expected a number or a string of hex digits" }
+        if (!element.isString) return element.double
+        val bits = element.content.toULongOrNull(16)
+        require(bits != null && element.content.length == 16) { "Malformed double bits: '${element.content}'" }
+        return Double.fromBits(bits.toLong())
+    }
+}

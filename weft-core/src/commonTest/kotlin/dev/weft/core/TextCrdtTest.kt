@@ -2,15 +2,20 @@ package dev.weft.core
 
 import dev.weft.core.crdt.TextCrdt
 import dev.weft.core.crdt.TextId
+import dev.weft.core.crdt.TextRun
+import dev.weft.core.codec.WeftCodec
+import dev.weft.core.codec.WireFormat
 import dev.weft.core.crdt.TextSpan
 import io.kotest.property.Arb
 import io.kotest.property.arbitrary.arbitrary
 import io.kotest.property.arbitrary.int
+import io.kotest.property.arbitrary.list
 import io.kotest.property.arbitrary.long
 import io.kotest.property.checkAll
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlinx.coroutines.test.runTest
 
@@ -18,8 +23,6 @@ class TextCrdtTest {
     private val alice = NodeId("alice")
     private val bob = NodeId("bob")
     private val key = EntityKey("cards", "card-1")
-
-    private fun at(wall: Long, node: NodeId) = Hlc(wall, 0, node)
 
     /** One device editing through [Ops], with its own clock. */
     private inner class Device(node: NodeId, var wall: Long = 1_000L) {
@@ -39,6 +42,54 @@ class TextCrdtTest {
         fun receive(ops: List<Op>) = ops.forEach { clock.observe(it.id); state = state.apply(it) }
     }
 
+    /**
+     * The definition the real implementation is checked against: every character on its own,
+     * no runs, no caching. Slow and obviously right.
+     */
+    private class Model {
+        private class Cell(val after: TextId?, val char: Char)
+        private val cells = HashMap<TextId, ArrayList<Cell>>()
+        private val gone = HashSet<TextId>()
+
+        fun apply(op: Op) {
+            when (val change = op.change) {
+                is Change.TextInsert -> {
+                    if (change.text.isEmpty() || change.start < 0 || change.start > TextCrdt.MAX_SEQ - change.text.length) return
+                    change.text.forEachIndexed { i, char ->
+                        val id = TextId(op.origin, change.start + i)
+                        cells.getOrPut(id) { ArrayList() } += Cell(if (i == 0) change.after else TextId(op.origin, id.seq - 1), char)
+                    }
+                }
+                is Change.TextRemove -> for (span in change.spans) {
+                    for (i in 0 until span.length) if (span.start + i >= 0) gone += TextId(span.node, span.start + i)
+                }
+                else -> Unit
+            }
+        }
+
+        fun text(): String {
+            // Forged ops can give one id two meanings: the greater anchor wins, then the greater character.
+            val anchorOrder = Comparator<TextId?> { a, b -> if (a == b) 0 else if (a == null) -1 else if (b == null) 1 else a.compareTo(b) }
+            val chosen = cells.mapValues { (id, candidates) ->
+                candidates.sortedWith { x, y ->
+                    val byAnchor = anchorOrder.compare(x.after, y.after)
+                    if (byAnchor != 0) byAnchor else if (id in gone) 0 else x.char.compareTo(y.char)
+                }.last()
+            }
+            val children = HashMap<TextId?, ArrayList<TextId>>()
+            for ((id, cell) in chosen) children.getOrPut(cell.after) { ArrayList() } += id
+            val out = StringBuilder()
+            fun walk(parent: TextId?) {
+                for (id in children[parent].orEmpty().sortedDescending()) {
+                    if (id !in gone) out.append(chosen.getValue(id).char)
+                    walk(id)
+                }
+            }
+            walk(null)
+            return out.toString()
+        }
+    }
+
     @Test
     fun aTextBoxEditBecomesTheSmallestChange() {
         val device = Device(alice)
@@ -47,15 +98,45 @@ class TextCrdtTest {
 
         val ops = device.type("Buy oat milk")
         assertEquals("Buy oat milk", device.text)
-        assertEquals(listOf<Change>(Change.TextInsert("notes", device.sent[0].let { TextId(it.id, 3) }, "oat ")), ops.map { it.change })
+        assertEquals(listOf<Change>(Change.TextInsert("notes", 8, TextId(alice, 3), "oat ")), ops.map { it.change })
 
         val removal = device.type("Buy milk").single().change as Change.TextRemove
-        assertEquals(4, removal.spans.sumOf { it.length })
+        assertEquals(listOf(TextSpan(alice, 8, 4)), removal.spans)
         assertEquals("Buy milk", device.text)
 
         assertTrue(device.type("Buy milk").isEmpty(), "an unchanged text produces no ops")
         device.type("")
         assertEquals("", device.text)
+    }
+
+    @Test
+    fun textTypedInSequenceIsStoredAsOneRun() {
+        val device = Device(alice)
+        val sentence = "The quick brown fox jumps over the lazy dog"
+        for (i in 1..sentence.length) device.type(sentence.take(i))
+        assertEquals(sentence, device.text)
+        assertEquals(sentence.length, device.sent.size, "one op per keystroke")
+        val text = device.state.texts.getValue("notes")
+        assertEquals(mapOf(alice to listOf(TextRun(0, sentence.length, sentence, null))), text.runs)
+
+        // Whatever order the keystrokes arrive in, and however often, the state is the same.
+        val shuffled = (device.sent + device.sent).shuffled(Random(3)).fold(EntityState.Empty) { state, op -> state.apply(op) }
+        assertEquals(device.state.texts, shuffled.texts)
+    }
+
+    @Test
+    fun theContentOfDeletedTextIsNotKept() {
+        val device = Device(alice)
+        device.type("Dear diary, a secret. The end.")
+        device.type("Dear diary, The end.")
+        val text = device.state.texts.getValue("notes")
+        assertEquals(listOf(TextRun(0, 30, "Dear diary, The end.", null)), text.runs[alice])
+        assertEquals(mapOf(alice to listOf(12L, 22L)), text.removed)
+        assertTrue("secret" !in WeftCodec.encodeState(device.state, WireFormat.Json).decodeToString())
+
+        // A replica that learns of the delete before the text never holds the deleted content either.
+        val late = device.sent.reversed().fold(EntityState.Empty) { state, op -> state.apply(op) }
+        assertEquals(device.state.texts, late.texts)
     }
 
     @Test
@@ -119,9 +200,9 @@ class TextCrdtTest {
 
     @Test
     fun aRunWhoseAnchorHasNotArrivedIsHiddenUntilItDoes() {
-        val first = TextCrdt.insertDelta(at(1, alice), null, "Hello")
-        val second = TextCrdt.insertDelta(at(2, alice), TextId(at(1, alice), 4), " world")
-        val removal = TextCrdt.removeDelta(listOf(TextSpan(at(1, alice), 0, 1)))
+        val first = TextCrdt.insertDelta(alice, 0, null, "Hello")
+        val second = TextCrdt.insertDelta(bob, 5, TextId(alice, 4), " world")
+        val removal = TextCrdt.removeDelta(listOf(TextSpan(alice, 0, 1)))
 
         val late = TextCrdt.Empty.merge(second).merge(removal)
         assertEquals("", late.text)
@@ -129,15 +210,32 @@ class TextCrdtTest {
     }
 
     @Test
+    fun aRunWaitingForACharacterNumberedAboveItselfAppearsWhenThatCharacterIsTyped() {
+        // No honest replica anchors to a higher number than its own, but the text must still be
+        // the same whether it is kept up to date edit by edit or read from scratch.
+        var text = TextCrdt.Empty.merge(TextCrdt.insertDelta(alice, 0, null, "hello"))
+            .merge(TextCrdt.insertDelta(bob, 0, TextId(alice, 5), "x"))
+        assertEquals("hello", text.text)
+        text = text.merge(TextCrdt.insertDelta(alice, 5, TextId(alice, 4), "!"))
+        assertEquals("hello!x", text.text)
+        assertEquals("hello!x", text.copy().text)
+    }
+
+    @Test
     fun malformedAnchorsAndCyclesAreIgnored() {
+        val carol = NodeId("carol")
         val text = TextCrdt.Empty
-            .merge(TextCrdt.insertDelta(at(1, alice), null, "ok"))
-            .merge(TextCrdt.insertDelta(at(2, alice), TextId(at(1, alice), 7), "beyond the end"))
-            .merge(TextCrdt.insertDelta(at(3, alice), TextId(at(3, alice), 0), "anchored to itself"))
-            .merge(TextCrdt.insertDelta(at(4, alice), TextId(at(5, alice), 0), "cycle"))
-            .merge(TextCrdt.insertDelta(at(5, alice), TextId(at(4, alice), 0), "cycle"))
-            .merge(TextCrdt.removeDelta(listOf(TextSpan(at(1, alice), -5, 2), TextSpan(at(1, alice), 9, Int.MAX_VALUE))))
+            .merge(TextCrdt.insertDelta(alice, 0, null, "ok"))
+            .merge(TextCrdt.insertDelta(alice, 10, TextId(alice, 7), "nothing there"))
+            .merge(TextCrdt.insertDelta(bob, 0, TextId(bob, 0), "anchored to itself"))
+            .merge(TextCrdt.insertDelta(carol, 0, TextId(carol, 50), "cycle"))
+            .merge(TextCrdt.insertDelta(carol, 50, TextId(carol, 0), "cycle"))
+            .merge(TextCrdt.insertDelta(alice, -4, null, "negative"))
+            .merge(TextCrdt.insertDelta(alice, Long.MAX_VALUE - 2, null, "overflow"))
+            .merge(TextCrdt.removeDelta(listOf(TextSpan(alice, -5, 2), TextSpan(alice, 900, Int.MAX_VALUE), TextSpan(alice, Long.MAX_VALUE, 5))))
         assertEquals("ok", text.text)
+        assertEquals("ok", text.copy().text)
+        assertEquals("ok!", text.insert(alice, 2, "!").text)
     }
 
     @Test
@@ -165,20 +263,28 @@ class TextCrdtTest {
                 device.type(model)
                 assertEquals(model, device.text)
             }
+            val text = device.state.texts["notes"] ?: TextCrdt.Empty
+            assertEquals(model, text.copy().text, "the text kept up to date edit by edit equals the text read from scratch")
         }
     }
 
     @Test
     fun positionsMapBackToTheSameCharacters() {
-        var text = TextCrdt.Empty.insert(at(1, alice), 0, "hello").insert(at(2, bob), 5, " world").insert(at(3, alice), 5, ",")
+        var text = TextCrdt.Empty.insert(alice, 0, "hello").insert(bob, 5, " world").insert(alice, 5, ",")
         assertEquals("hello, world", text.text)
-        assertEquals(TextId(at(3, alice), 0), text.idAt(5))
-        assertEquals(listOf(TextSpan(at(1, alice), 3, 2), TextSpan(at(3, alice), 0, 1), TextSpan(at(2, bob), 0, 2)), text.spans(3, 5))
+        assertEquals(TextId(alice, 11), text.idAt(5))
+        assertEquals(null, text.anchorFor(0))
+        assertEquals(TextId(bob, 10), text.anchorFor(12))
+        assertEquals(listOf(TextSpan(alice, 3, 2), TextSpan(alice, 11, 1), TextSpan(bob, 5, 2)), text.spans(3, 5))
+        assertEquals(12L, text.nextSeq)
         text = text.remove(3, 5)
         assertEquals("helorld", text.text)
         assertEquals(7, text.length)
+        assertEquals("helorld", text.copy().text)
+        assertSame(text, text.merge(TextCrdt.removeDelta(listOf(TextSpan(alice, 3, 2)))), "merging what is already known changes nothing")
     }
 
+    /** Text states built from arbitrary ops, forged ones included. */
     private val arbText: Arb<TextCrdt> = arbitrary {
         var state = EntityState.Empty
         repeat(Arb.int(0..12).bind()) {
@@ -190,11 +296,37 @@ class TextCrdtTest {
 
     @Test
     fun mergeIsASemilatticeJoin() = runTest {
-        checkAll(config(), arbText, arbText, arbText) { a, b, c ->
+        checkAll(config(600), arbText, arbText, arbText) { a, b, c ->
             assertEquals(a.merge(b), b.merge(a), "commutative")
             assertEquals(a.merge(b).merge(c), a.merge(b.merge(c)), "associative")
             assertEquals(a, a.merge(a), "idempotent")
+            assertEquals(a.merge(b), a.merge(b).merge(b), "absorbing")
             assertEquals(a.merge(b).text, b.merge(a).text)
+        }
+    }
+
+    private val arbTextOps: Arb<List<Op>> = Arb.list(arbOp, 0..40).let { ops ->
+        arbitrary { ops.bind().filter { (it.change as? Change.TextInsert)?.field == "notes" || (it.change as? Change.TextRemove)?.field == "notes" } }
+    }
+
+    @Test
+    fun forgedAndContradictoryOpsStillGiveTheTextTheDefinitionSays() = runTest {
+        checkAll(config(600), arbTextOps, Arb.long()) { ops, seed ->
+            val model = Model()
+            ops.forEach(model::apply)
+            val expected = model.text()
+
+            var warm = TextCrdt.Empty
+            var cold = TextCrdt.Empty
+            for (op in ops.shuffled(Random(seed))) {
+                val delta = op.toDelta().texts["notes"] ?: TextCrdt.Empty
+                warm = warm.merge(delta)
+                warm.text // keeps the incremental path in play
+                cold = cold.merge(delta)
+            }
+            assertEquals(expected, cold.text, "read from scratch")
+            assertEquals(expected, warm.text, "kept up to date op by op")
+            assertEquals(cold, warm)
         }
     }
 
@@ -203,7 +335,7 @@ class TextCrdtTest {
         checkAll(config(150), Arb.long()) { seed ->
             val random = Random(seed)
             val devices = listOf(Device(alice), Device(bob, wall = 1_003L), Device(NodeId("carol"), wall = 990L))
-            repeat(30) {
+            repeat(40) {
                 val device = devices[random.nextInt(devices.size)]
                 if (random.nextInt(3) == 0) {
                     // Receive a random handful of other devices' ops, possibly out of order and again.
@@ -213,15 +345,21 @@ class TextCrdtTest {
                     val old = device.text
                     val from = random.nextInt(old.length + 1)
                     val until = from + random.nextInt(old.length - from + 1).coerceAtMost(3)
-                    device.type(old.substring(0, from) + WORDS[random.nextInt(WORDS.size)] + old.substring(until))
+                    val typed = old.substring(0, from) + WORDS[random.nextInt(WORDS.size)] + old.substring(until)
+                    device.type(typed)
+                    assertEquals(typed, device.text, "a device always sees its own edit")
                 }
             }
             val all = devices.flatMap { it.sent }
+            val model = Model()
+            all.forEach(model::apply)
             val expected = all.fold(EntityState.Empty) { state, op -> state.apply(op) }
+            assertEquals(model.text(), expected.text("notes"))
             for (device in devices) {
                 device.receive(all.shuffled(random))
                 assertEquals(expected, device.state)
                 assertEquals(expected.text("notes"), device.text)
+                assertEquals(expected.text("notes"), device.state.texts["notes"]?.copy()?.text ?: "")
             }
         }
     }

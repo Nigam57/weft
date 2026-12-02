@@ -34,13 +34,19 @@ during a rollout.
 ## Later
 
 ### Collaborative text, the rest of it
-Plain collaborative text exists (`@SyncText`). Still missing:
-- pruning deleted characters once every device has seen the delete (the same causal-stability
-  mechanism as for OR-Sets), and a more compact encoding of long runs of single keystrokes;
+Plain collaborative text exists (`@SyncText`) and is compact: runs instead of characters, no
+deleted content, edits applied in place. Still missing:
 - a Compose text field binding that sends the user's actual inserts and deletes and keeps the
   cursor in place when remote edits arrive, instead of comparing whole texts;
+- squashing a burst of keystroke ops into one op before it is uploaded (the op log, not the
+  state, is now where typing costs bytes);
+- dropping the numbering of long-deleted stretches once every device has seen the delete. This
+  needs the server to know what every device has seen, so it belongs with log compaction. After
+  the content is gone it saves little;
 - formatting (rich text), which needs a separate CRDT for spans;
-- an incremental index, so that a keystroke does not cost a pass over the whole text.
+- a tree-shaped index for texts of millions of characters. Today an edit costs a copy of the
+  visible text, which is microseconds at 100,000 characters but not free;
+- storing a very long text as rows of its own in Room instead of one value per column.
 
 ### Files and images
 Content-addressed blobs: an op references a hash; the bytes upload in resumable chunks to a

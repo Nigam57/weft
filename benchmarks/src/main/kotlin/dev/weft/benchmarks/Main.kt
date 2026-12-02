@@ -231,11 +231,12 @@ fun main(args: Array<String>): Unit = runBlocking {
     report.line()
     report.line("One device types into one `@SyncText` field a keystroke at a time: 85% of keystrokes insert a character at the cursor, " +
         "10% delete the one before it, 5% move the cursor somewhere else. Each keystroke is one op, built with `Ops.insertText` or " +
-        "`Ops.deleteText` and merged into the entity, which is what the stores do. \"Stored state\" is the field's whole CRDT state " +
-        "in CBOR, tombstones included; \"re-read\" is rebuilding the visible text from that state.")
+        "`Ops.deleteText` and merged into the entity, which is what the stores do. \"Ops sent\" is what those keystrokes add to the op log. " +
+        "\"Stored state\" is the field's whole CRDT state in CBOR, including what is kept of deleted characters; " +
+        "\"re-read\" is rebuilding the visible text from that state, as happens after loading it.")
     report.line()
     val textRows = ArrayList<List<String>>()
-    for (keystrokes in if (quick) listOf(500, 2_000) else listOf(1_000, 5_000, 20_000)) {
+    for (keystrokes in if (quick) listOf(500, 2_000) else listOf(1_000, 20_000, 100_000)) {
         val key = EntityKey("cards", "doc")
         var typed = EntityState.Empty
         var opBytes = 0L
@@ -274,6 +275,35 @@ fun main(args: Array<String>): Unit = runBlocking {
     }
     report.table(listOf("Keystrokes", "Visible characters", "Time per keystroke", "Ops sent", "Stored state", "Per visible character", "Re-read"), textRows)
 
+    report.line("The same through the Room store: a card whose notes already hold a text of the given length, then 200 more keystrokes at random " +
+        "positions, each one a DAO `UPDATE` of the whole column followed by Weft's capture step (diff, op, state and row written in one " +
+        "SQLite transaction).")
+    report.line()
+    val roomTextRows = ArrayList<List<String>>()
+    for (length in if (quick) listOf(1_000) else listOf(1_000, 20_000, 100_000, 500_000)) {
+        val file = File(temp, "text-$length.db")
+        val database = Room.databaseBuilder<BoardDatabase>(file.absolutePath).buildBoardDatabase()
+        val store = RoomSyncStore(database, BoardSchema, newNode = { NodeId("typist") })
+        val dao = database.board()
+        val random = Random(11)
+        var notes = String(CharArray(length) { if (it % 6 == 5) ' ' else 'a' + random.nextInt(26) })
+        dao.insert(dev.weft.demo.CardEntity("doc", "list", "Long notes", position = "a0", notes = notes))
+        store.capture()
+        val strokes = 200
+        val nanos = measureNanoTime {
+            repeat(strokes) {
+                val at = random.nextInt(notes.length + 1)
+                notes = notes.substring(0, at) + ('a' + random.nextInt(26)) + notes.substring(at)
+                dao.setNotes("doc", notes)
+                store.capture()
+            }
+        }
+        check(dao.card("doc")?.notes == notes)
+        database.close()
+        roomTextRows += listOf(length.grouped(), String.format(Locale.US, "%.2f ms", nanos / 1e6 / strokes), bytes(file.length()))
+    }
+    report.table(listOf("Characters in the field", "Time per keystroke", "Database file"), roomTextRows)
+
     report.line("## Reading these numbers")
     report.line()
     report.line("- Merging is cheap: the in-memory merge handles on the order of a million ops per second, so sync cost is dominated by storage and network, not by CRDT logic.")
@@ -281,7 +311,7 @@ fun main(args: Array<String>): Unit = runBlocking {
     report.line("- The Room store is one to two orders of magnitude slower than memory: every batch is a durable SQLite transaction that reads and rewrites each touched row's CRDT state and the app's own row. It slows further as rows accumulate history (a million ops over 20,000 cards took about two minutes). Room timings are a single cold run each, so they include JIT warm-up.")
     report.line("- Cold start replays the full history. For long-lived data sets that is the cost to fix first: server-side compaction and snapshots are at the top of the roadmap.")
     report.line("- A delta is proportional to what changed, not to how much data exists. That is the whole point of op-based sync.")
-    report.line("- Collaborative text is sized for notes, not manuscripts. Typing one character at a time costs about 75 bytes of stored state per visible character, because each keystroke is its own run with its own timestamp, and every keystroke rebuilds the visible text, so its cost grows with the length of the field: a fraction of a millisecond at a thousand characters, a few milliseconds at fifteen thousand. Text written in larger pieces (a paste, or a whole-field save) is far more compact: one run per edit.")
+    report.line("- Collaborative text stays close to the size of the text. In this deliberately choppy workload (a correction every ten keystrokes, a cursor jump every twenty) the stored state is about 7 bytes per visible character; text typed straight through is one run and costs little more than its own bytes. A keystroke costs tens of microseconds in memory at 15,000 characters and about 0.2 ms at 75,000, because the visible text is updated in place; that cost still grows with the length of the field. Through Room a keystroke is 1.5 to 3 ms up to 100,000 characters, dominated by the SQLite transaction, and about 11 ms at 500,000, where rewriting the whole column and state on every keystroke starts to show. The op log is the larger cost: every keystroke is an op of about 80 bytes.")
 
     if (!quick && args.isNotEmpty()) {
         File(args[0]).writeText(report.toString())

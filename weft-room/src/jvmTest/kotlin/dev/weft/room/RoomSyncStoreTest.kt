@@ -231,7 +231,7 @@ class RoomSyncStoreTest {
         cards.insert(Card("c1", "Release", notes = "Ship on Friday"))
         store.capture()
         val insert = store.pending(100).last()
-        assertEquals(Change.TextInsert("notes", null, "Ship on Friday"), insert.change)
+        assertEquals(Change.TextInsert("notes", 0, null, "Ship on Friday"), insert.change)
 
         cards.setNotes("c1", "Ship on Monday")
         assertEquals(2, store.capture(), "one remove and one insert")

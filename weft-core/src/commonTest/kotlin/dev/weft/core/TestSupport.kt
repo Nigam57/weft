@@ -7,7 +7,9 @@ import dev.weft.core.crdt.TextId
 import dev.weft.core.crdt.TextSpan
 import io.kotest.property.Arb
 import io.kotest.property.PropTestConfig
+import io.kotest.property.arbitrary.Codepoint
 import io.kotest.property.arbitrary.arbitrary
+import io.kotest.property.arbitrary.az
 import io.kotest.property.arbitrary.boolean
 import io.kotest.property.arbitrary.double
 import io.kotest.property.arbitrary.element
@@ -72,14 +74,16 @@ internal val arbOp: Arb<Op> = arbitrary {
     val key = Arb.element(KEYS).bind()
     val id = arbHlc.bind()
     val change: Change = when (Arb.int(0..13).bind()) {
+        // Numbers are drawn from a tiny space, so forged inserts overlap and contradict each other.
         10, 11 -> Change.TextInsert(
             Arb.element(TEXTS).bind(),
-            if (Arb.int(0..3).bind() == 0) null else TextId(arbHlc.bind(), Arb.int(-1..3).bind()),
-            Arb.string(0..4).bind(),
+            Arb.long(-1L..8L).bind(),
+            if (Arb.int(0..3).bind() == 0) null else TextId(arbNode.bind(), Arb.long(-1L..9L).bind()),
+            Arb.string(0..4, Codepoint.az()).bind(),
         )
         12 -> Change.TextRemove(
             Arb.element(TEXTS).bind(),
-            List(Arb.int(0..3).bind()) { TextSpan(arbHlc.bind(), Arb.int(-1..3).bind(), Arb.int(-1..3).bind()) },
+            List(Arb.int(0..3).bind()) { TextSpan(arbNode.bind(), Arb.long(-1L..9L).bind(), Arb.int(-1..4).bind()) },
         )
         0 -> Change.Delete
         1 -> Change.Restore
