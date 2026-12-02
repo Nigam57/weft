@@ -1,0 +1,31 @@
+﻿# Gradle / Kotlin
+.gradle/
+.kotlin/
+build/
+!gradle/wrapper/gradle-wrapper.jar
+local.properties
+
+# IDE
+.idea/
+*.iml
+.vscode/
+.fleet/
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Runtime data
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.log
+/run/
+/.claude/
+
+# Secrets
+*.jks
+*.keystore
+secrets.properties
+.env
