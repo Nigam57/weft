@@ -27,9 +27,11 @@ $jdk = Use-FirstExisting @(
 if (-not $jdk) { throw 'No JDK 17/21 found. Install one under D:\dev\jdk or set WEFT_JDK_HOME.' }
 $env:JAVA_HOME = $jdk
 
-# --- Android SDK: the EXISTING install on C: (never moved or reinstalled) -----
+# --- Android SDK: an existing install, never downloaded by this project ---------
+# The owner moved it from C: to D:\Android\Sdk on 2026-12-02; the old location is still tried.
 $sdk = Use-FirstExisting @(
     $env:WEFT_ANDROID_SDK,
+    'D:\Android\Sdk',
     "$env:LOCALAPPDATA\Android\Sdk",
     "$DevRoot\android-sdk"
 )
