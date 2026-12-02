@@ -26,12 +26,14 @@ Write-Host 'Building the server and the Desktop app...'
 & "$root\gradlew.bat" -p $root --console=plain -q :weft-server:installDist :demo:createDistributable
 if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-$dataDir = Join-Path (Split-Path $env:TEMP -Parent) 'weft-demo'
+# Versioned, because data written by an older build of the demo cannot be read by this one.
+$dataDir = Join-Path (Split-Path $env:TEMP -Parent) 'weft-demo-0.1'
 New-Item -ItemType Directory -Force $dataDir | Out-Null
 
 $env:PORT = "$Port"
 $env:WEFT_TOKENS = 'dev-token'
 $env:WEFT_DB = Join-Path $dataDir 'server.db'
+$env:WEFT_BLOBS = Join-Path $dataDir 'blobs'
 $env:JAVA_OPTS = '-Djava.net.preferIPv4Stack=true'
 $server = Start-Process -FilePath "$root\weft-server\build\install\weft-server\bin\weft-server.bat" -PassThru -WindowStyle Minimized
 

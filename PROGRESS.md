@@ -3,13 +3,19 @@
 **Read this first in every session**, then `docs/DECISIONS.md` and `git log -20`. Continue from
 "Next step". Never redo finished work. Run `. .\scripts\env.ps1` before any command.
 
-## Current milestone: M15 (Docker image, macOS CI)
+## Current milestone: M16 (ship 0.1.0), waiting for the owner
 
 ## Next step
 
-The owner asked (2026-12-02) to build everything that is still open and then ship. Work through
-M9 to M16 below in order; each must end with all tests green, a commit and a push (CI must stay
-green on the private repo `Nigam57/weft`).
+Everything that can be done without the owner's accounts is done: version 0.1.0 is tagged and
+released on the private repository `Nigam57/weft`, CI is green on Windows, Linux and macOS. What
+is left needs the owner (see `FINAL_REPORT.md`, "What only you can do"):
+
+1. Make the repository public.
+2. Publish to Maven Central (`docs/PUBLISHING.md`).
+
+After that, the roadmap (`docs/ROADMAP.md`), in this order unless told otherwise: tombstone
+pruning, attachments and a conflict screen in the demo, web storage, iOS.
 
 ## Plan to ship
 
@@ -49,18 +55,23 @@ green on the private repo `Nigam57/weft`).
 - [x] **M12** Multi-value register
 - [x] **M13** Blob sync
 - [x] **M14** Text leftovers: measured again and not built (decision 68)
-- [ ] **M15** Docker image, macOS CI
+- [x] **M15** Docker image (built and smoke-tested in CI), macOS CI (on request)
 - [ ] **M16** Ship 0.1.0
+  - [x] Version, changelog, tag, GitHub release (private), release workflow that tolerates missing secrets
+  - [x] Consumer project built against the published artifacts
+  - [x] Desktop and Android apps re-run against a real server
+  - [ ] Repository public (owner)
+  - [ ] Maven Central (owner: Sonatype account and GPG key)
 
 ## Known issues
 
 - JVM networking on this PC needs `-Djava.net.preferIPv4Stack=true` (set in `gradle.properties` and `scripts/env.ps1`).
 - Compose Multiplatform is pinned to 1.12.2: 1.13.0 needs Android platform 37.1, which is not installed.
 - Library modules compile against API 37 (required by current OkHttp and Compose); platform 37 is installed.
-- The Docker image has never been built (the daemon was not running).
+- The Docker image is built and run only in CI (Linux), not on this PC.
 - Typing in the notes box and dragging cards are covered by `BoardUiTest` (Desktop, synthetic input), not by a person or on a phone.
 - Demo databases made before the notes column are wiped on first start (destructive migration).
-- macOS is untested. CI covers Windows and Linux.
+- CI covers Windows and Linux on every push, and macOS when started by hand (`gh workflow run CI -f macos=true`).
 - Use `.\scripts\gw.ps1 <tasks>` to run Gradle: it sources the environment and logs to `D:\dev\tmp\gradle-last.log`.
 - Room tests must use `runBlocking`, not `runTest`: virtual time makes Room's connection-pool timeouts fire instantly and hang the test.
 
@@ -95,3 +106,4 @@ Run `.\scripts\gw.ps1 allTests :weft-ksp:test :weft-server:test :demo:jvmTest`, 
 - 2026-12-02: M12 done. Multi-value register in core, engine, Room and KSP (decision 63).
 - 2026-12-02: M13 done. File sync: content-addressed, resumable, verified (decisions 64 to 67).
 - 2026-12-02: Android SDK and emulators moved to D: by the owner; `env.ps1` follows. M14 closed by decision 68.
+- 2026-12-02: M15 done (Docker image and macOS verified in CI). Desktop and Android apps re-run against a real server. Version 0.1.0 prepared.

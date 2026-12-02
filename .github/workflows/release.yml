@@ -5,7 +5,9 @@ name: Release
 on:
   push:
     tags: ["v*"]
-
+  # Run by hand on a tag (choose the tag as the ref) to publish a release that was tagged before
+  # the secrets were in place.
+  workflow_dispatch:
 permissions:
   contents: read
 
@@ -29,7 +31,23 @@ jobs:
       - name: Test
         run: ./gradlew allTests :weft-ksp:test :weft-server:test
 
+      # Without the secrets from docs/PUBLISHING.md there is nothing to publish with. Say so and
+      # finish green, so that tagging a release before Maven Central is set up is not an error.
+      - name: Check that publishing is configured
+        id: credentials
+        run: |
+          if [ -n "$MAVEN_USER" ] && [ -n "$SIGNING_KEY" ]; then
+            echo "present=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "present=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::Maven Central secrets are not set; skipping publication. See docs/PUBLISHING.md."
+          fi
+        env:
+          MAVEN_USER: ${{ secrets.MAVEN_CENTRAL_USERNAME }}
+          SIGNING_KEY: ${{ secrets.SIGNING_KEY }}
+
       - name: Publish to Maven Central
+        if: steps.credentials.outputs.present == 'true'
         run: ./gradlew publishAndReleaseToMavenCentral --no-configuration-cache -PVERSION_NAME=${GITHUB_REF_NAME#v}
         env:
           ORG_GRADLE_PROJECT_mavenCentralUsername: ${{ secrets.MAVEN_CENTRAL_USERNAME }}

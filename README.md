@@ -25,10 +25,14 @@ each edits the same card, they reconnect, and both show the same merged board.*
 | **Counters** | Likes, votes, stock: increments from every device add up instead of overwriting each other. |
 | **Sets** | Tags, members: merged per element, and a concurrent add wins over a remove. |
 | **Ordered lists** | Drag-to-reorder with fractional indexing; concurrent moves converge. |
+| **Collaborative text** | Notes and documents: two people editing different parts of the same text both keep their edits. |
+| **Conflicts you can see** | For the few fields where silently losing an edit is costly, keep both values and let the app or the user decide. |
+| **Files** | Photos and documents next to your data: stored once per content, uploaded and downloaded in resumable pieces, verified by hash. |
 | **Deletes** | Tombstones with a choice of policy: a delete wins, or a later edit brings the row back. |
 | **Hybrid Logical Clocks** | Deterministic ordering that tolerates clock skew and rejects far-future timestamps. |
 | **Room integration** | Keep your entities and DAOs. Triggers capture changes; merged data is written back to your tables. |
 | **Sync engine** | Batching, cursors, idempotent retries, exponential backoff with jitter, live updates over WebSocket. |
+| **No history to replay** | A new device, or one that was away for a month, downloads the merged state, not every edit ever made. The server drops old ops. |
 | **Reference server** | A small Ktor + SQLite server you can self-host, with a Dockerfile. |
 | **Compose UI kit** | A sync status chip, a pending badge and an op-log inspector. |
 | **Test kit** | A fake server, a fault-injecting network and a multi-replica harness for your own tests. |
@@ -73,6 +77,19 @@ val state by engine.collectAsSyncState()
 SyncStatusIndicator(state)
 ```
 
+Files travel next to the data. Store one, keep its reference in any text column, and fetch it
+where it is needed:
+
+```kotlin
+val blobs = BlobSync(FileBlobStorage(filesDir.resolve("blobs")), KtorBlobTransport(url, token))
+val engine = SyncEngine(store, transport, blobs = blobs)   // uploads files before the ops that mention them
+
+val photo = blobs.add(jpegBytes, "image/jpeg")
+dao.setPhoto(cardId, photo.toString())
+// on another device, when the card is opened:
+val bytes = BlobRef.parse(card.photo)?.let { blobs.fetch(it) }
+```
+
 Not using Room? `MemoryStore` gives the same sync on every target with a small document API:
 
 ```kotlin
@@ -114,7 +131,7 @@ On macOS or Linux the same Gradle tasks work without the scripts:
 | Platform | Status | Storage | Notes |
 |---|---|---|---|
 | Android | Done | Room 3 (SQLite) | minSdk 24. Background sync through WorkManager. |
-| Desktop (JVM) | Done | Room 3 (SQLite) | Developed and tested on Windows. macOS and Linux use the same JVM code; the CI workflow also runs the tests on Linux. |
+| Desktop (JVM) | Done | Room 3 (SQLite) | Developed on Windows; CI runs the tests on Windows and Linux, and on macOS on request. |
 | Web (Kotlin/Wasm and JS) | Experimental | in-memory store + `localStorage` | Core, engine, transport and Compose helpers build for `js` and `wasmJs`; the demo runs on `wasmJs`. No Room on web yet. |
 | iOS | Planned | (Room 3 supports it) | Shared code is iOS-ready; building it needs a Mac. See the [roadmap](docs/ROADMAP.md). |
 
@@ -176,8 +193,16 @@ Sync bugs hide in rare interleavings, so the test suite generates them:
   and rolled back.
 - **A real server.** Auth, cursor pagination, idempotency, durability across restarts, and two
   engines syncing through a server outage, over real HTTP and WebSockets.
+- **A trimmed log.** Random workloads while the server keeps dropping old ops: devices that fall
+  behind catch up from a snapshot and keep their unsent edits.
+- **Text against a model.** The text type is compared, op by op, with a slow per-character
+  definition, including on forged and contradictory input.
+- **Interrupted transfers.** File uploads and downloads cut off at every stage, a server restart
+  in the middle, and bytes that do not match their hash.
+- **The UI itself.** Tests type into the demo's notes box key by key and drag a card to another
+  list with touch events.
 
-109 tests; the multiplatform ones run on JVM, Android, JS and Wasm (346 executions).
+172 tests; the multiplatform ones run on JVM, Android, JS and Wasm (535 executions).
 Every failure prints the seed that reproduces it.
 
 ## Benchmarks
@@ -201,13 +226,13 @@ the same million ops took two minutes.
 | | Weft | Firebase Firestore | PowerSync | ElectricSQL | Automerge | Realm | Manual Room sync |
 |---|---|---|---|---|---|---|---|
 | Offline writes | Yes | Yes (queued) | Yes (upload queue) | Not provided (read path only) | Yes | Local database only | You build it |
-| Conflict handling | CRDT merge on the device: per-field LWW, counters, sets, ordered lists | Last write wins per document | Your backend decides (server-authoritative) | None built in | CRDT, with full history | Sync service ended in 2025 | You build it |
+| Conflict handling | CRDT merge on the device: per-field LWW, counters, sets, ordered lists, plain text; optionally both values kept | Last write wins per document | Your backend decides (server-authoritative) | None built in | CRDT, with full history | Sync service ended in 2025 | You build it |
 | Kotlin Multiplatform | Android, Desktop; web experimental; iOS planned | No official KMP SDK (community wrapper) | Android, JVM, Apple; web is a separate JS SDK | No Kotlin client | JVM and Android through JNI | Community-maintained, no sync | Room: Android, JVM, iOS |
 | Local data model | Your Room tables | Documents | SQLite views | Postgres shapes | JSON documents | Objects | Your Room tables |
 | Backend | One small server (Ktor + SQLite) | Google Cloud | PowerSync service + your database + your write API | Postgres + Electric | Optional sync server | None | Your own API |
 | Self-hostable | Yes | No | Yes | Yes | Yes | n/a | Yes |
 | Licence | Apache-2.0 | Proprietary service | Apache-2.0 | Apache-2.0 | MIT | Apache-2.0 | n/a |
-| Maturity | New, unpublished | Production | Production | Production | Production | Sync discontinued | Depends on you |
+| Maturity | New (0.1), not yet used in production | Production | Production | Production | Production | Sync discontinued | Depends on you |
 
 Where the others are the better choice:
 
@@ -224,7 +249,7 @@ Where the others are the better choice:
 
 Read these before adopting it. The reasoning is in [docs/HOW_IT_WORKS.md](docs/HOW_IT_WORKS.md).
 
-- Weft is new and has not been published or run in production.
+- Weft is new (version 0.1) and has not been run in production.
 - CRDTs make devices agree; they cannot enforce rules across rows such as uniqueness or
   "never below zero". Enforce those on a server.
 - Last-writer-wins keeps one of two concurrent edits to the same field. Mark a column
@@ -252,8 +277,8 @@ Read these before adopting it. The reasoning is in [docs/HOW_IT_WORKS.md](docs/H
 
 ## Roadmap
 
-Tombstone pruning, web hardening (IndexedDB or Room on web), iOS, schema migrations,
-rich text, file sync, access control and end-to-end encryption. Details in
+Tombstone pruning, web hardening (IndexedDB or Room on web), iOS, schema migrations, rich text,
+streaming and garbage collection for files, access control and end-to-end encryption. Details in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Contributing

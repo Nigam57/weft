@@ -29,3 +29,6 @@ Thumbs.db
 *.keystore
 secrets.properties
 .env
+
+# Files uploaded to a locally run server
+/weft-blobs/

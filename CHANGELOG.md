@@ -6,7 +6,9 @@ All notable changes are recorded here. The format follows
 
 ## [Unreleased]
 
-First version. Nothing has been published yet.
+## [0.1.0] - 2026-12-02
+
+First version.
 
 ### Added
 - `weft-core`: Hybrid Logical Clock with bounded drift; last-writer-wins register, PN-counter,
