@@ -3,16 +3,26 @@
 **Read this first in every session**, then `docs/DECISIONS.md` and `git log -20`. Continue from
 "Next step". Never redo finished work. Run `. .\scripts\env.ps1` before any command.
 
-## Current milestone: M8 (stretch, partly done: text yes, blobs no)
+## Current milestone: M9 (log compaction and snapshots)
 
 ## Next step
 
-M0 to M7 are complete; see `FINAL_REPORT.md`. Possible next work, in order:
+The owner asked (2026-12-02) to build everything that is still open and then ship. Work through
+M9 to M16 below in order; each must end with all tests green, a commit and a push (CI must stay
+green on the private repo `Nigam57/weft`).
 
-1. Keep CI green (it runs on every push to the private repo `Nigam57/weft`).
-2. Roadmap item 1: server-side log compaction and snapshots (it should also prune text tombstones).
-3. M8 remainder: blob sync, then multi-value registers.
-4. Try the notes field by hand in two Desktop clients (`.\scripts\demo.ps1`); it is only covered by tests.
+## Plan to ship
+
+| # | Milestone | Done when |
+|---|---|---|
+| M9 | Log compaction and snapshots: the server keeps merged state, serves it as a snapshot, and trims its op log; a new or long-absent device starts from the snapshot | cold start of 1M ops no longer replays history; tests for bootstrap, resync after trimming, pending ops surviving a resync |
+| M10 | Squash bursts of text keystrokes into one op before upload | a typed sentence uploads as one op; convergence tests unchanged |
+| M11 | UI tests that type in the notes box and drag cards with real pointer events | the two interactions "never tried by hand" are exercised by tests |
+| M12 | Multi-value register: keep both sides of a conflict for the app to resolve | core type, engine and Room support, tests |
+| M13 | Blob sync: content-addressed files, resumable upload and download | server endpoints, client API, tests incl. interrupted transfer |
+| M14 | Text leftovers: prune numbering of long-deleted text; long text in its own Room table | only if measurements after M9 and M10 still justify them; otherwise recorded as a decision |
+| M15 | Docker image built and run; macOS added to CI | image serves a sync; CI green on three systems |
+| M16 | Ship: version 0.1.0, changelog, tag, GitHub release, repo public, Maven Central | needs the owner for Sonatype and GPG credentials; everything else prepared |
 
 ## Milestones
 
@@ -31,8 +41,16 @@ M0 to M7 are complete; see `FINAL_REPORT.md`. Possible next work, in order:
 - [ ] **M8** (stretch) text CRDT, then blob sync
   - [x] Collaborative text: `TextCrdt`, `WriteScope.editText`, `@SyncText`, notes in the demo
   - [x] Text made fit for long documents: runs, no deleted content, in-place edits
-  - [ ] Blob sync
-  - [ ] Multi-value register
+  - [ ] Blob sync (now M13)
+  - [ ] Multi-value register (now M12)
+- [ ] **M9** Log compaction and snapshots
+- [ ] **M10** Squash text keystroke ops
+- [ ] **M11** UI tests for notes typing and drag and drop
+- [ ] **M12** Multi-value register
+- [ ] **M13** Blob sync
+- [ ] **M14** Text leftovers (pruning, Room table) if still justified
+- [ ] **M15** Docker image, macOS CI
+- [ ] **M16** Ship 0.1.0
 
 ## Known issues
 
