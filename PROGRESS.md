@@ -3,12 +3,15 @@
 **Read this first in every session**, then `docs/DECISIONS.md` and `git log -20`. Continue from
 "Next step". Never redo finished work. Run `. .\scripts\env.ps1` before any command.
 
-## Current milestone: M6
+## Current milestone: M8 (stretch, not started)
 
 ## Next step
 
-Build `:weft-compose` and `:demo` (collaborative task board): Desktop first, then Android, then web (wasmJs).
-Modules are added to `settings.gradle.kts` as they are built, so the tree always compiles.
+M0 to M7 are complete; see `FINAL_REPORT.md`. Possible next work, in order:
+
+1. Push to GitHub and fix whatever the first CI run finds (CI has never run).
+2. M8 stretch: a text CRDT (RGA or Fugue) as a new column kind, then blob sync.
+3. Roadmap item 1: server-side log compaction and snapshots.
 
 ## Milestones
 
@@ -16,27 +19,40 @@ Modules are added to `settings.gradle.kts` as they are built, so the tree always
   - [x] Environment inventory (`docs/ENV_INVENTORY.md`), `scripts/env.ps1`, `D:\dev` caches
   - [x] Research phase (`docs/RESEARCH.md`) with go/no-go
   - [x] Gradle scaffold, version catalog, convention plugin (`build-logic`)
-  - [ ] CI workflow (written with M7 polish; tracked there)
+  - [x] CI workflow (`.github/workflows/ci.yml`; never run, there is no remote yet)
 - [x] **M1** `:weft-core`: HLC, LWW, tombstones, PN-counter, OR-Set, fractional list, serialization, property tests
 - [x] **M2** `:weft-testing` harness and the convergence suite on a fake network
 - [x] **M3** `:weft-engine`: op-log store interface, delta sync, retry, idempotency, in-memory store
 - [x] **M4** `:weft-room` + `:weft-ksp`: annotations, codegen, Room store, persistence tests
 - [x] **M5** `:weft-server` + `:weft-transport-ktor`: end-to-end tests against a real local server
-- [ ] **M6** `:weft-compose` + `:demo`: Desktop, then Android, then web if feasible
-- [ ] **M7** Benchmarks, docs, README, demo script, polish
+- [x] **M6** `:weft-compose` + `:demo`: Desktop, Android and web (experimental)
+- [x] **M7** Benchmarks, docs, README, demo script, publishing setup, polish
 - [ ] **M8** (stretch) text CRDT, then blob sync
 
 ## Known issues
 
 - JVM networking on this PC needs `-Djava.net.preferIPv4Stack=true` (set in `gradle.properties` and `scripts/env.ps1`).
-- Use `.\scripts\gw.ps1 <tasks>` to run Gradle: it sources the environment and logs to `D:\dev	mp\gradle-last.log`.
+- Compose Multiplatform is pinned to 1.12.2: 1.13.0 needs Android platform 37.1, which is not installed.
+- Library modules compile against API 37 (required by current OkHttp and Compose); platform 37 is installed.
+- The Docker image has never been built (the daemon was not running).
+- Drag and drop has never been tried by hand; only the move logic is tested.
+- CI has never run. Linux and macOS are untested.
+- Use `.\scripts\gw.ps1 <tasks>` to run Gradle: it sources the environment and logs to `D:\dev\tmp\gradle-last.log`.
+- Room tests must use `runBlocking`, not `runTest`: virtual time makes Room's connection-pool timeouts fire instantly and hang the test.
 
 ## Test status
 
-`.\scripts\gw.ps1 allTests` is green on JVM, Android host, JS (Node) and Wasm (Node):
-`weft-core` 54 tests, `weft-testing` 8, `weft-engine` 17 (per target). `weft-room` 17 tests (JVM only: they need the bundled SQLite driver). `weft-server` 12 tests against a real server on a local port.
+All green as of the last commit: 109 tests, 346 executions.
+Run `.\scripts\gw.ps1 allTests :weft-ksp:test :weft-server:test :demo:jvmTest`, then `python scripts\test-summary.py`.
 
-Room tests must use `runBlocking`, not `runTest`: virtual time makes Room's connection-pool timeouts fire instantly and hang the test.
+| Module | Tests | Targets |
+|---|---|---|
+| weft-core | 54 | JVM, Android host, JS, Wasm |
+| weft-engine | 17 | JVM, Android host, JS, Wasm |
+| weft-testing | 8 | JVM, Android host, JS, Wasm |
+| weft-room | 17 | JVM (needs the bundled SQLite driver) |
+| weft-server | 12 | JVM, against a real server on a local port |
+| demo | 1 | JVM, renders the UI off screen |
 
 ## Session log
 
@@ -44,3 +60,5 @@ Room tests must use `runBlocking`, not `runTest`: virtual time makes Room's conn
 - 2026-12-02: M0-M3 done. Core CRDTs, engine, in-memory store, test harness. Rejected ops roll back (confirmed vs pending state).
 - 2026-12-02: M4 done. Room 3 store with trigger capture and merge-apply; KSP generates `WeftSchema` from `@Syncable` entities.
 - 2026-12-02: M5 done. Ktor + SQLite reference server, Ktor client transport (HTTP + WebSocket), e2e tests incl. server restart.
+- 2026-12-02: M6 done. Compose UI kit; demo verified on Desktop (packaged app), the Android emulator and headless Chrome.
+- 2026-12-02: M7 done. Benchmarks, README, docs, CI and release workflows; publishing verified with `publishToMavenLocal`.

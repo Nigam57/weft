@@ -53,7 +53,28 @@ C: 88 GB, D: 360 GB. `LongPathsEnabled = 1`.
 | `D:\dev\gradle-ro-cache` | read-only dependency cache seeded from the existing C: cache |
 | `D:\dev\android-user` | `ANDROID_USER_HOME` (debug keystore and other new Android user state) |
 | `D:\dev\tmp` | `TEMP` / `TMP` / `java.io.tmpdir` |
-| `D:\dev\konan`, `D:\dev\kotlin`, `D:\dev\npm-cache`, `D:\dev\yarn-cache` | Kotlin, Konan, npm and yarn caches |
+| `D:\dev\konan`, `D:\dev\npm-cache`, `D:\dev\yarn-cache` | Konan, npm and yarn caches |
+| `D:\dev\kotlin` | the Kotlin plugin's JS/Wasm tooling (`kotlin.user.home`) |
+| `D:\dev\m2` | local Maven repository used to test publishing |
+| `D:\dev\weft-demo` | databases of the demo's server and Desktop clients |
 
-Nothing was installed. Downloads are limited to Maven artifacts that were not already in the local
-Gradle cache; they land in `D:\dev\gradle-home`. This file is updated if that changes.
+## What was downloaded
+
+Nothing was installed: no JDK, SDK package, emulator image, Gradle distribution, Node or other tool.
+
+| What | Where | Size |
+|---|---|---|
+| Maven artifacts that were not already in the local cache (Kotlin 2.4.21 web targets, KSP 2.3.14, Room 3.0.3, Ktor 3.6.2, Compose Multiplatform 1.12.2 and 1.13.0, kotlinx 1.13, Kotest 6.2.7, the publishing plugin and their dependencies) | `D:\dev\gradle-home` | about 2.9 GB including build caches |
+| npm packages for the Kotlin/JS and Wasm tests and the web bundle (Mocha, webpack and their dependencies) | `D:\dev\npm-cache`, `D:\dev\kotlin` | about 150 MB |
+
+## What changed on C:
+
+- The existing AVD `Medium_Phone_API_36.1` was booted once to run the demo, which updates its own
+  disk images under `C:\Users\Nigam\.android\avd`. The demo app `dev.weft.demo` is installed on it.
+- Two empty marker files from the Kotlin compiler daemon in `%LOCALAPPDATA%\kotlin\daemon`.
+- For about an hour the Kotlin plugin kept 87 MB of JS/Wasm tooling in `C:\Users\Nigam\.kotlin`,
+  a folder it created. A final audit found it; it was moved to `D:\dev\kotlin`, and
+  `scripts/env.ps1` now redirects it.
+
+The Android SDK itself was not modified: platform 37, which the build compiles against, was
+already installed.
