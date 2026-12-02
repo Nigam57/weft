@@ -278,6 +278,7 @@ public class RoomSyncStore(
                                 Ops.remove(clock.now(), key, name, Value.Text(element), state)?.let { produced += it }
                             }
                         }
+                        ColumnKind.Text -> produced += Ops.editText(key, name, change.value.textOrNull ?: "", state) { clock.now() }
                     }
                 }
             }
@@ -319,6 +320,7 @@ public class RoomSyncStore(
                 ColumnKind.Field -> state.fields[column.name]?.value ?: continue
                 ColumnKind.Counter -> Value.Int64(state.counter(column.name))
                 ColumnKind.Set -> Value.Text(SyncSets.encode(state.set(column.name).mapNotNull { it.textOrNull }))
+                ColumnKind.Text -> Value.Text(state.text(column.name))
             }
             if (value == Value.Null && column.name in info.notNull) continue
             names += column.name

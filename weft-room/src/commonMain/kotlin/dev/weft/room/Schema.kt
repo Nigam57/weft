@@ -15,6 +15,9 @@ public enum class ColumnKind {
 
     /** OR-Set of strings: per-element merge, add wins. */
     Set,
+
+    /** Collaborative text: concurrent edits to different parts of the text are all kept. */
+    Text,
 }
 
 /** A synced column of a [SyncTable]. */

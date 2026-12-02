@@ -1,5 +1,7 @@
 package dev.weft.core
 
+import dev.weft.core.crdt.TextId
+import dev.weft.core.crdt.TextSpan
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -94,6 +96,26 @@ public sealed interface Change {
         @SerialName("f") public val field: String,
         @SerialName("t") public val tags: List<Hlc>,
     ) : Change
+
+    /**
+     * Inserts [text] into a collaborative text field, after the character [after] (null for the
+     * start of the text). The op's timestamp identifies the inserted characters.
+     */
+    @Serializable
+    @SerialName("tin")
+    public data class TextInsert(
+        @SerialName("f") public val field: String,
+        @SerialName("a") public val after: TextId? = null,
+        @SerialName("t") public val text: String,
+    ) : Change
+
+    /** Removes the characters named by [spans] from a collaborative text field. */
+    @Serializable
+    @SerialName("trm")
+    public data class TextRemove(
+        @SerialName("f") public val field: String,
+        @SerialName("s") public val spans: List<TextSpan>,
+    ) : Change
 }
 
 /** The field this change targets, or null for whole-entity changes. */
@@ -103,5 +125,7 @@ public val Change.fieldOrNull: String?
         is Change.CounterTotals -> field
         is Change.SetAdd -> field
         is Change.SetRemove -> field
+        is Change.TextInsert -> field
+        is Change.TextRemove -> field
         Change.Delete, Change.Restore -> null
     }

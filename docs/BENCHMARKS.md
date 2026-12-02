@@ -12,16 +12,16 @@ Merging ops into in-memory CRDT state (`CrdtTable.apply`), and merging two whole
 
 | Operation | Input | Time | Throughput |
 |---|---:|---:|---:|
-| Apply ops in order | 100,000 ops | 43 ms | 2,337,678 ops/s |
-| Apply ops in random order | 100,000 ops | 53 ms | 1,870,571 ops/s |
-| Merge two replicas' states | 18,320 entities | 19 ms | 989,035 entities/s |
+| Apply ops in order | 100,000 ops | 43 ms | 2,350,215 ops/s |
+| Apply ops in random order | 100,000 ops | 64 ms | 1,568,372 ops/s |
+| Merge two replicas' states | 18,320 entities | 19 ms | 968,897 entities/s |
 
 ## Encoding
 
 | Format | Size per op | Encode | Decode |
 |---|---:|---:|---:|
-| Json | 118.3 B | 1,901,585 ops/s | 1,190,838 ops/s |
-| Cbor | 88.2 B | 954,597 ops/s | 1,207,977 ops/s |
+| Json | 118.3 B | 1,789,027 ops/s | 1,263,181 ops/s |
+| Cbor | 88.2 B | 687,634 ops/s | 1,275,419 ops/s |
 
 ## Op-log size growth
 
@@ -50,14 +50,24 @@ A brand-new device pulls the whole history and builds its local state. "In proce
 
 | Scenario | Ops | Time | Throughput |
 |---|---:|---:|---:|
-| In-memory store, in process | 10,000 | 6 ms | 1,769,097 ops/s |
-| Room store (SQLite file), in process | 10,000 | 841 ms | 11,897 ops/s |
-| In-memory store, in process | 100,000 | 98 ms | 1,018,214 ops/s |
-| Room store (SQLite file), in process | 100,000 | 3,906 ms | 25,602 ops/s |
-| In-memory store, in process | 1,000,000 | 1,708 ms | 585,586 ops/s |
-| Room store (SQLite file), in process | 1,000,000 | 111,527 ms | 8,966 ops/s |
-| Upload over HTTP to weft-server | 100,000 | 1,800 ms | 55,570 ops/s |
-| In-memory store, over HTTP from weft-server | 100,000 | 900 ms | 111,167 ops/s |
+| In-memory store, in process | 10,000 | 9 ms | 1,138,226 ops/s |
+| Room store (SQLite file), in process | 10,000 | 844 ms | 11,842 ops/s |
+| In-memory store, in process | 100,000 | 106 ms | 942,028 ops/s |
+| Room store (SQLite file), in process | 100,000 | 3,904 ms | 25,618 ops/s |
+| In-memory store, in process | 1,000,000 | 1,877 ms | 532,760 ops/s |
+| Room store (SQLite file), in process | 1,000,000 | 111,504 ms | 8,968 ops/s |
+| Upload over HTTP to weft-server | 100,000 | 1,845 ms | 54,200 ops/s |
+| In-memory store, over HTTP from weft-server | 100,000 | 884 ms | 113,158 ops/s |
+
+## Collaborative text
+
+One device types into one `@SyncText` field a keystroke at a time: 85% of keystrokes insert a character at the cursor, 10% delete the one before it, 5% move the cursor somewhere else. Each keystroke is one op, built with `Ops.insertText` or `Ops.deleteText` and merged into the entity, which is what the stores do. "Stored state" is the field's whole CRDT state in CBOR, tombstones included; "re-read" is rebuilding the visible text from that state.
+
+| Keystrokes | Visible characters | Time per keystroke | Ops sent | Stored state | Per visible character | Re-read |
+|---|---:|---:|---:|---:|---:|---:|
+| 1,000 | 757 | 222 µs | 92.4 KB | 55.4 KB | 75 B | 0.29 ms |
+| 5,000 | 3,697 | 443 µs | 460.4 KB | 274.6 KB | 76 B | 0.83 ms |
+| 20,000 | 14,971 | 2,678 µs | 1.8 MB | 1.1 MB | 75 B | 7.93 ms |
 
 ## Reading these numbers
 
@@ -66,3 +76,4 @@ A brand-new device pulls the whole history and builds its local state. "In proce
 - The Room store is one to two orders of magnitude slower than memory: every batch is a durable SQLite transaction that reads and rewrites each touched row's CRDT state and the app's own row. It slows further as rows accumulate history (a million ops over 20,000 cards took about two minutes). Room timings are a single cold run each, so they include JIT warm-up.
 - Cold start replays the full history. For long-lived data sets that is the cost to fix first: server-side compaction and snapshots are at the top of the roadmap.
 - A delta is proportional to what changed, not to how much data exists. That is the whole point of op-based sync.
+- Collaborative text is sized for notes, not manuscripts. Typing one character at a time costs about 75 bytes of stored state per visible character, because each keystroke is its own run with its own timestamp, and every keystroke rebuilds the visible text, so its cost grows with the length of the field: a fraction of a millisecond at a thousand characters, a few milliseconds at fifteen thousand. Text written in larger pieces (a paste, or a whole-field save) is far more compact: one run per edit.

@@ -3,15 +3,16 @@
 **Read this first in every session**, then `docs/DECISIONS.md` and `git log -20`. Continue from
 "Next step". Never redo finished work. Run `. .\scripts\env.ps1` before any command.
 
-## Current milestone: M8 (stretch, not started)
+## Current milestone: M8 (stretch, partly done: text yes, blobs no)
 
 ## Next step
 
 M0 to M7 are complete; see `FINAL_REPORT.md`. Possible next work, in order:
 
 1. Push to GitHub and fix whatever the first CI run finds (CI has never run).
-2. M8 stretch: a text CRDT (RGA or Fugue) as a new column kind, then blob sync.
-3. Roadmap item 1: server-side log compaction and snapshots.
+2. Roadmap item 1: server-side log compaction and snapshots (it should also prune text tombstones).
+3. M8 remainder: blob sync, then multi-value registers.
+4. Try the notes field by hand in two Desktop clients (`.\scripts\demo.ps1`); it is only covered by tests.
 
 ## Milestones
 
@@ -28,6 +29,9 @@ M0 to M7 are complete; see `FINAL_REPORT.md`. Possible next work, in order:
 - [x] **M6** `:weft-compose` + `:demo`: Desktop, Android and web (experimental)
 - [x] **M7** Benchmarks, docs, README, demo script, publishing setup, polish
 - [ ] **M8** (stretch) text CRDT, then blob sync
+  - [x] Collaborative text: `TextCrdt`, `WriteScope.editText`, `@SyncText`, notes in the demo
+  - [ ] Blob sync
+  - [ ] Multi-value register
 
 ## Known issues
 
@@ -36,21 +40,23 @@ M0 to M7 are complete; see `FINAL_REPORT.md`. Possible next work, in order:
 - Library modules compile against API 37 (required by current OkHttp and Compose); platform 37 is installed.
 - The Docker image has never been built (the daemon was not running).
 - Drag and drop has never been tried by hand; only the move logic is tested.
+- The demo's notes text box (typing, cursor handling while remote edits arrive) has not been used by hand.
+- Demo databases made before the notes column are wiped on first start (destructive migration).
 - CI has never run. Linux and macOS are untested.
 - Use `.\scripts\gw.ps1 <tasks>` to run Gradle: it sources the environment and logs to `D:\dev\tmp\gradle-last.log`.
 - Room tests must use `runBlocking`, not `runTest`: virtual time makes Room's connection-pool timeouts fire instantly and hang the test.
 
 ## Test status
 
-All green as of the last commit: 109 tests, 346 executions.
+All green as of the last commit: 123 tests, 396 executions.
 Run `.\scripts\gw.ps1 allTests :weft-ksp:test :weft-server:test :demo:jvmTest`, then `python scripts\test-summary.py`.
 
 | Module | Tests | Targets |
 |---|---|---|
-| weft-core | 54 | JVM, Android host, JS, Wasm |
+| weft-core | 66 | JVM, Android host, JS, Wasm |
 | weft-engine | 17 | JVM, Android host, JS, Wasm |
 | weft-testing | 8 | JVM, Android host, JS, Wasm |
-| weft-room | 17 | JVM (needs the bundled SQLite driver) |
+| weft-room | 19 | JVM (needs the bundled SQLite driver) |
 | weft-server | 12 | JVM, against a real server on a local port |
 | demo | 1 | JVM, renders the UI off screen |
 
@@ -62,3 +68,4 @@ Run `.\scripts\gw.ps1 allTests :weft-ksp:test :weft-server:test :demo:jvmTest`, 
 - 2026-12-02: M5 done. Ktor + SQLite reference server, Ktor client transport (HTTP + WebSocket), e2e tests incl. server restart.
 - 2026-12-02: M6 done. Compose UI kit; demo verified on Desktop (packaged app), the Android emulator and headless Chrome.
 - 2026-12-02: M7 done. Benchmarks, README, docs, CI and release workflows; publishing verified with `publishToMavenLocal`.
+- 2026-12-02: M8 part 1 done. Collaborative text (state-based RGA) through core, engine, Room, KSP and the demo; GIF and benchmarks regenerated.

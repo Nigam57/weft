@@ -117,6 +117,13 @@ internal class WeftProcessor(
                     }
                     "Set"
                 }
+                property.annotationAnywhere(SYNC_TEXT) != null -> {
+                    if (type != "kotlin.String") {
+                        logger.error("@SyncText needs a String column, but '${property.simpleName.asString()}' is $type", property)
+                        failed = true
+                    }
+                    "Text"
+                }
                 else -> "Field"
             }
             if (!isIdentifier(column)) {
@@ -218,6 +225,7 @@ internal class WeftProcessor(
         const val SYNCABLE = "dev.weft.room.Syncable"
         const val SYNC_COUNTER = "dev.weft.room.SyncCounter"
         const val SYNC_SET = "dev.weft.room.SyncSet"
+        const val SYNC_TEXT = "dev.weft.room.SyncText"
         const val SYNC_IGNORE = "dev.weft.room.SyncIgnore"
         const val INHERIT_FIELD_NAME = "[field-name]"
 

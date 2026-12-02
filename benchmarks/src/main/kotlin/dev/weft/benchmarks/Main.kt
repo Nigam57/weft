@@ -3,6 +3,7 @@ package dev.weft.benchmarks
 import androidx.room3.Room
 import dev.weft.core.CrdtTable
 import dev.weft.core.EntityKey
+import dev.weft.core.EntityState
 import dev.weft.core.Hlc
 import dev.weft.core.NodeId
 import dev.weft.core.Op
@@ -225,6 +226,54 @@ fun main(args: Array<String>): Unit = runBlocking {
     }
     report.table(listOf("Scenario", "Ops", "Time", "Throughput"), coldRows)
 
+    // --- 6. Collaborative text ---------------------------------------------------------------
+    report.line("## Collaborative text")
+    report.line()
+    report.line("One device types into one `@SyncText` field a keystroke at a time: 85% of keystrokes insert a character at the cursor, " +
+        "10% delete the one before it, 5% move the cursor somewhere else. Each keystroke is one op, built with `Ops.insertText` or " +
+        "`Ops.deleteText` and merged into the entity, which is what the stores do. \"Stored state\" is the field's whole CRDT state " +
+        "in CBOR, tombstones included; \"re-read\" is rebuilding the visible text from that state.")
+    report.line()
+    val textRows = ArrayList<List<String>>()
+    for (keystrokes in if (quick) listOf(500, 2_000) else listOf(1_000, 5_000, 20_000)) {
+        val key = EntityKey("cards", "doc")
+        var typed = EntityState.Empty
+        var opBytes = 0L
+        fun type(): Long = measureNanoTime {
+            val random = Random(7)
+            var counter = 0
+            var cursor = 0
+            var state = EntityState.Empty
+            opBytes = 0
+            repeat(keystrokes) {
+                val id = Hlc(1_700_000_000_000L + counter++, 0, writer)
+                val length = state.text("notes").length
+                val roll = random.nextInt(100)
+                val op = when {
+                    roll < 5 -> { cursor = random.nextInt(length + 1); null }
+                    roll < 15 && cursor > 0 -> Ops.deleteText(id, key, "notes", --cursor, 1, state)
+                    else -> Ops.insertText(id, key, "notes", cursor++, ('a' + random.nextInt(26)).toString(), state)
+                }
+                if (op != null) {
+                    state = state.apply(op)
+                    opBytes += WeftCodec.encodeOp(op, WireFormat.Cbor).size
+                }
+            }
+            typed = state
+        }
+        type()
+        val typeNanos = type()
+        val text = typed.texts.getValue("notes")
+        val stateBytes = WeftCodec.encodeState(typed, WireFormat.Cbor).size.toLong()
+        val renderNanos = median(2, 5) { check(text.copy().text.length == text.length) }
+        textRows += listOf(
+            keystrokes.grouped(), text.length.grouped(), String.format(Locale.US, "%,.0f \u00b5s", typeNanos / 1e3 / keystrokes),
+            bytes(opBytes), bytes(stateBytes), String.format(Locale.US, "%.0f B", stateBytes.toDouble() / maxOf(text.length, 1)),
+            String.format(Locale.US, "%.2f ms", renderNanos / 1e6),
+        )
+    }
+    report.table(listOf("Keystrokes", "Visible characters", "Time per keystroke", "Ops sent", "Stored state", "Per visible character", "Re-read"), textRows)
+
     report.line("## Reading these numbers")
     report.line()
     report.line("- Merging is cheap: the in-memory merge handles on the order of a million ops per second, so sync cost is dominated by storage and network, not by CRDT logic.")
@@ -232,6 +281,7 @@ fun main(args: Array<String>): Unit = runBlocking {
     report.line("- The Room store is one to two orders of magnitude slower than memory: every batch is a durable SQLite transaction that reads and rewrites each touched row's CRDT state and the app's own row. It slows further as rows accumulate history (a million ops over 20,000 cards took about two minutes). Room timings are a single cold run each, so they include JIT warm-up.")
     report.line("- Cold start replays the full history. For long-lived data sets that is the cost to fix first: server-side compaction and snapshots are at the top of the roadmap.")
     report.line("- A delta is proportional to what changed, not to how much data exists. That is the whole point of op-based sync.")
+    report.line("- Collaborative text is sized for notes, not manuscripts. Typing one character at a time costs about 75 bytes of stored state per visible character, because each keystroke is its own run with its own timestamp, and every keystroke rebuilds the visible text, so its cost grows with the length of the field: a fraction of a millisecond at a thousand characters, a few milliseconds at fifteen thousand. Text written in larger pieces (a paste, or a whole-field save) is far more compact: one run per edit.")
 
     if (!quick && args.isNotEmpty()) {
         File(args[0]).writeText(report.toString())

@@ -60,6 +60,10 @@ class MemoryBoardRepository(private val store: MemoryStore) : BoardRepository {
 
     override suspend fun toggleAssignee(id: String, person: String) = toggle(id, BoardNames.ASSIGNEES, person)
 
+    override suspend fun setNotes(id: String, notes: String) {
+        store.write { editText(card(id), BoardNames.NOTES, notes) }
+    }
+
     override suspend fun moveCard(id: String, toListId: String, index: Int) {
         val others = cardsIn(toListId).filter { it.id != id }.map { it.position }
         val position = positionAt(others, index)
@@ -99,6 +103,7 @@ class MemoryBoardRepository(private val store: MemoryStore) : BoardRepository {
             set(key, BoardNames.POSITION, card.position)
             card.labels.forEach { add(key, BoardNames.LABELS, it) }
             card.assignees.forEach { add(key, BoardNames.ASSIGNEES, it) }
+            if (card.notes.isNotEmpty()) editText(key, BoardNames.NOTES, card.notes)
         }
     }
 
@@ -120,5 +125,6 @@ class MemoryBoardRepository(private val store: MemoryStore) : BoardRepository {
         votes = entity.counter(BoardNames.VOTES),
         labels = entity.set(BoardNames.LABELS).mapNotNull { it.textOrNull }.sorted(),
         assignees = entity.set(BoardNames.ASSIGNEES).mapNotNull { it.textOrNull }.sorted(),
+        notes = entity.mergedText(BoardNames.NOTES),
     )
 }

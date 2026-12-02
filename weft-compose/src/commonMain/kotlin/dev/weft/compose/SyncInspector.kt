@@ -43,6 +43,8 @@ public fun Change.display(): String = when (this) {
     is Change.CounterTotals -> "$field totals +$positive −$negative"
     is Change.SetAdd -> "$field add ${element.display()}"
     is Change.SetRemove -> "$field remove ${tags.size} tag${if (tags.size == 1) "" else "s"}"
+    is Change.TextInsert -> "$field insert \"${if (text.length > 24) text.take(24) + "…" else text}\""
+    is Change.TextRemove -> spans.sumOf { it.length }.let { "$field remove $it character${if (it == 1) "" else "s"}" }
 }
 
 private fun Value.display(): String = when (this) {

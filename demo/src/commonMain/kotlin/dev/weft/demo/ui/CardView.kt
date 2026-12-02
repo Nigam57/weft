@@ -27,6 +27,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -43,12 +44,15 @@ import androidx.compose.ui.layout.boundsInRoot
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextRange
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextDecoration
 import androidx.compose.ui.unit.dp
 import dev.weft.compose.PendingBadge
 import dev.weft.demo.BoardNames
 import dev.weft.demo.BoardRepository
 import dev.weft.demo.Card
+import kotlinx.coroutines.delay
 
 /** Tracks one card drag: where it started, how far it has moved, and where it would land. */
 internal class DragController {
@@ -177,6 +181,14 @@ internal fun CardSummary(
                 )
                 handle()
             }
+            if (card.notes.isNotBlank()) {
+                Text(
+                    card.notes,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 12.dp),
+                )
+            }
             if (card.labels.isNotEmpty() || card.assignees.isNotEmpty() || pending) {
                 FlowRow(Modifier.padding(start = 12.dp), horizontalArrangement = Arrangement.spacedBy(6.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
                     card.labels.forEach { Pill(it, labelColor(it)) }
@@ -210,6 +222,7 @@ private fun CardEditor(
         if (title.trim() != card.title && title.isNotBlank()) {
             TextButton(onClick = { act { renameCard(card.id, title.trim()) } }) { Text("Save title") }
         }
+        NotesField(card, act)
         Text("Labels", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         FlowRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             BoardNames.LABEL_CHOICES.forEach { label ->
@@ -236,6 +249,45 @@ private fun CardEditor(
             TextButton(onClick = { act { deleteCard(card.id) } }) { Text("Delete card", color = MaterialTheme.colorScheme.error) }
         }
     }
+}
+
+/**
+ * Notes are saved on every keystroke rather than with a button. Each save is diffed against the
+ * text as it then stands on this device, so saving promptly is what keeps an edit from another
+ * device from being mistaken for something this user deleted.
+ */
+@Composable
+private fun NotesField(card: Card, act: (suspend BoardRepository.() -> Unit) -> Unit) {
+    var field by remember(card.id) { mutableStateOf(TextFieldValue(card.notes)) }
+    // The latest text written here that the store has not yet shown back.
+    var awaiting by remember(card.id) { mutableStateOf<String?>(null) }
+    LaunchedEffect(card.notes, awaiting) {
+        val expected = awaiting
+        if (expected != null) {
+            // Older keystrokes echo back first; wait for the latest, but not for ever, because a
+            // merge with an edit from another device can mean the store never shows exactly this text.
+            if (card.notes != expected) delay(800)
+            awaiting = null
+        }
+        if (card.notes != field.text) {
+            val cursor = field.selection.end.coerceAtMost(card.notes.length)
+            field = TextFieldValue(card.notes, TextRange(cursor))
+        }
+    }
+    OutlinedTextField(
+        value = field,
+        onValueChange = { next ->
+            val changed = next.text != field.text
+            field = next
+            if (changed) {
+                awaiting = next.text
+                act { setNotes(card.id, next.text) }
+            }
+        },
+        label = { Text("Notes (merged as you type)") },
+        minLines = 2,
+        modifier = Modifier.fillMaxWidth(),
+    )
 }
 
 @Composable

@@ -52,6 +52,12 @@ public class Entity(
     /** The string elements of a set field, sorted. */
     public fun strings(field: String): List<String> = state.set(field).mapNotNull { it.textOrNull }.sorted()
 
+    /**
+     * The content of a collaborative text field (one written with [WriteScope.editText]); empty
+     * if nothing was ever typed. Unlike [text], concurrent edits to it are merged, not overwritten.
+     */
+    public fun mergedText(field: String): String = state.text(field)
+
     override fun equals(other: Any?): Boolean = other is Entity && key == other.key && state == other.state
 
     override fun hashCode(): Int = 31 * key.hashCode() + state.hashCode()
@@ -78,6 +84,19 @@ public interface WriteScope {
 
     /** Removes [element] from a set field. Does nothing if it is not there. */
     public fun remove(key: EntityKey, field: String, element: Value)
+
+    /**
+     * Makes collaborative text [field] read [newText], recording only the part that changed, so
+     * edits made to other parts of the text on other devices survive the merge. Call it with the
+     * whole content of a text box whenever that changes.
+     */
+    public fun editText(key: EntityKey, field: String, newText: String)
+
+    /** Inserts [text] at position [index] of collaborative text [field]. */
+    public fun insertText(key: EntityKey, field: String, index: Int, text: String)
+
+    /** Removes [count] characters starting at position [index] of collaborative text [field]. */
+    public fun deleteText(key: EntityKey, field: String, index: Int, count: Int)
 
     /** The entity as it stands inside this transaction, or null if nothing was written to it. */
     public fun read(key: EntityKey): Entity?

@@ -33,9 +33,14 @@ during a rollout.
 
 ## Later
 
-### Collaborative text
-A sequence CRDT (RGA, or Fugue to avoid interleaving) as a new column kind, so two people can
-type in the same field. Last-writer-wins is the wrong tool for long text.
+### Collaborative text, the rest of it
+Plain collaborative text exists (`@SyncText`). Still missing:
+- pruning deleted characters once every device has seen the delete (the same causal-stability
+  mechanism as for OR-Sets), and a more compact encoding of long runs of single keystrokes;
+- a Compose text field binding that sends the user's actual inserts and deletes and keeps the
+  cursor in place when remote edits arrive, instead of comparing whole texts;
+- formatting (rich text), which needs a separate CRDT for spans;
+- an incremental index, so that a keystroke does not cost a pass over the whole text.
 
 ### Files and images
 Content-addressed blobs: an op references a hash; the bytes upload in resumable chunks to a

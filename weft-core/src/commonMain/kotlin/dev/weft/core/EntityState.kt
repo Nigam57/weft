@@ -3,6 +3,7 @@ package dev.weft.core
 import dev.weft.core.crdt.LwwRegister
 import dev.weft.core.crdt.OrSet
 import dev.weft.core.crdt.PnCounter
+import dev.weft.core.crdt.TextCrdt
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 
@@ -34,6 +35,7 @@ public enum class DeletePolicy {
  * @property fields last-writer-wins fields by name.
  * @property counters counter fields by name.
  * @property sets set fields by name.
+ * @property texts collaborative text fields by name.
  * @property deletion last-writer-wins flag set by delete (`true`) and restore (`false`).
  * @property updatedAt timestamp of the latest edit merged into this entity, not counting deletes
  *   and restores.
@@ -43,6 +45,7 @@ public data class EntityState(
     @SerialName("f") public val fields: Map<String, LwwRegister> = emptyMap(),
     @SerialName("c") public val counters: Map<String, PnCounter> = emptyMap(),
     @SerialName("s") public val sets: Map<String, OrSet> = emptyMap(),
+    @SerialName("t") public val texts: Map<String, TextCrdt> = emptyMap(),
     @SerialName("d") public val deletion: LwwRegister? = null,
     @SerialName("u") public val updatedAt: Hlc? = null,
 ) {
@@ -53,6 +56,7 @@ public data class EntityState(
             fields = mergeMaps(fields, other.fields, LwwRegister::merge),
             counters = mergeMaps(counters, other.counters, PnCounter::merge),
             sets = mergeMaps(sets, other.sets, OrSet::merge),
+            texts = mergeMaps(texts, other.texts, TextCrdt::merge),
             deletion = when {
                 deletion == null -> other.deletion
                 other.deletion == null -> deletion
@@ -84,6 +88,9 @@ public data class EntityState(
     /** The elements of set field [name]; empty if nothing was ever added. */
     public fun set(name: String): Set<Value> = sets[name]?.elements ?: emptySet()
 
+    /** The visible content of collaborative text field [name]; empty if nothing was ever typed. */
+    public fun text(name: String): String = texts[name]?.text ?: ""
+
     public companion object {
         /** An entity nothing has been written to. */
         public val Empty: EntityState = EntityState()
@@ -101,6 +108,11 @@ public fun Op.toDelta(): EntityState = when (val change = change) {
     )
     is Change.SetAdd -> EntityState(sets = mapOf(change.field to OrSet.addDelta(change.element, id)), updatedAt = id)
     is Change.SetRemove -> EntityState(sets = mapOf(change.field to OrSet.removeDelta(change.tags)), updatedAt = id)
+    is Change.TextInsert -> EntityState(
+        texts = mapOf(change.field to TextCrdt.insertDelta(id, change.after, change.text)),
+        updatedAt = id,
+    )
+    is Change.TextRemove -> EntityState(texts = mapOf(change.field to TextCrdt.removeDelta(change.spans)), updatedAt = id)
 }
 
 /** Why applying an op did or did not change an entity. Shown in debugging tools. */

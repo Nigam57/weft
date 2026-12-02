@@ -286,6 +286,18 @@ public class MemoryStore(
             Ops.remove(clock.now(), key, field, element, state)?.let(::emit)
         }
 
+        override fun editText(key: EntityKey, field: String, newText: String) {
+            Ops.editText(key, field, newText, current(key)) { clock.now() }.forEach(::emit)
+        }
+
+        override fun insertText(key: EntityKey, field: String, index: Int, text: String) {
+            if (text.isNotEmpty()) emit(Ops.insertText(clock.now(), key, field, index, text, current(key)))
+        }
+
+        override fun deleteText(key: EntityKey, field: String, index: Int, count: Int) {
+            Ops.deleteText(clock.now(), key, field, index, count, current(key))?.let(::emit)
+        }
+
         override fun read(key: EntityKey): Entity? = current(key)?.let { Entity(key, it) }
     }
 

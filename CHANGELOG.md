@@ -25,4 +25,7 @@ First version. Nothing has been published yet.
   pagination, per-collection endpoints, WebSocket fan-out and a Dockerfile.
 - `weft-compose`: `SyncStatusIndicator`, `PendingBadge`, `SyncInspector`, `collectAsSyncState`.
 - `weft-testing`: `FakeServer`, fault-injecting `NetworkLink`, `VirtualClock`, `SyncHarness`.
+- Collaborative text: `TextCrdt` (a state-based Replicated Growable Array) in `weft-core`,
+  `WriteScope.editText`, `insertText` and `deleteText` in `weft-engine`, and `@SyncText` columns
+  in `weft-room`. Clients built before this cannot decode the two new op kinds.
 - Demo task board for Android, Desktop and the browser (experimental), and benchmarks.

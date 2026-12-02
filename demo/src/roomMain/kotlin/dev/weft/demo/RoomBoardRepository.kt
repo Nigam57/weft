@@ -54,6 +54,8 @@ class RoomBoardRepository(private val dao: BoardDao) : BoardRepository {
         dao.setAssignees(id, SyncSets.encode(if (person in assignees) assignees - person else assignees + person))
     }
 
+    override suspend fun setNotes(id: String, notes: String) = dao.setNotes(id, notes)
+
     override suspend fun moveCard(id: String, toListId: String, index: Int) {
         val others = dao.cardsIn(toListId).filter { it.id != id }.map { it.position }
         dao.move(id, toListId, positionAt(others, index))
@@ -63,13 +65,14 @@ class RoomBoardRepository(private val dao: BoardDao) : BoardRepository {
 
     private fun toCard(row: CardEntity) = Card(
         row.id, row.listId, row.title, row.done, row.position, row.votes,
-        SyncSets.decode(row.labels).sorted(), SyncSets.decode(row.assignees).sorted(),
+        SyncSets.decode(row.labels).sorted(), SyncSets.decode(row.assignees).sorted(), row.notes,
     )
 }
 
 /** Finishes a platform's database builder with the settings every platform shares. */
 fun RoomDatabase.Builder<BoardDatabase>.buildBoardDatabase(): BoardDatabase =
-    setDriver(BundledSQLiteDriver()).setQueryCoroutineContext(Dispatchers.IO).build()
+    // The demo's data lives on the server, so a schema change simply starts from an empty database.
+    setDriver(BundledSQLiteDriver()).setQueryCoroutineContext(Dispatchers.IO).fallbackToDestructiveMigration(dropAllTables = true).build()
 
 /** A demo client whose data lives in a Room database. Used on Android and Desktop. */
 fun roomClient(

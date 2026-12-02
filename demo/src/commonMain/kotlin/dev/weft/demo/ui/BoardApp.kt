@@ -258,7 +258,7 @@ private fun InspectorPanel(client: DemoClient, sync: SyncState, modifier: Modifi
             ) {
                 Text("Conflict playground", style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.onPrimaryContainer)
                 Text(
-                    "1. Open a second client.\n2. Switch on \"Work offline\" in both.\n3. Edit the same card in each: title, votes, labels.\n4. Switch it off again and watch both converge.",
+                    "1. Open a second client.\n2. Switch on \"Work offline\" in both.\n3. Edit the same card in each: title, notes, votes, labels.\n4. Switch it off again and watch both converge.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                 )

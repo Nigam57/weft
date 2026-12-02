@@ -49,6 +49,7 @@ data class Card(
     @SyncOrder val position: String,               // fractional index: drag to reorder
     @SyncCounter val votes: Long = 0,              // every device's votes add up
     @SyncSet val labels: String = SyncSets.EMPTY,  // per-element merge, add wins
+    @SyncText val notes: String = "",              // edits to different parts of the text all survive
 )
 
 // 2. List them. Weft's KSP processor generates the actual object, as Room does for databases.
@@ -213,7 +214,7 @@ Where the others are the better choice:
   have the final say on every write. They are production systems with years of use.
 - **Firestore** if you want no servers at all and document-level last-write-wins is enough.
 - **Automerge** if your data is a document with history and branching, such as a collaborative
-  editor. Weft has no text CRDT yet.
+  editor. Weft's text type is plain text, sized for notes rather than long documents.
 - **Weft** if you have a Kotlin Multiplatform app on Room, want it to work offline, and want
   concurrent edits merged rather than overwritten, with a backend small enough to read in an
   afternoon.
@@ -225,7 +226,8 @@ Read these before adopting it. The reasoning is in [docs/HOW_IT_WORKS.md](docs/H
 - Weft is new and has not been published or run in production.
 - CRDTs make devices agree; they cannot enforce rules across rows such as uniqueness or
   "never below zero". Enforce those on a server.
-- Last-writer-wins keeps one of two concurrent edits to the same field. There is no text CRDT yet.
+- Last-writer-wins keeps one of two concurrent edits to the same field. For long text use
+  `@SyncText`, which merges them; it is plain text only, and it keeps every character ever typed.
 - The server keeps the full op log and new devices replay it. No compaction yet.
 - One token grants access to one shared data set. No per-user permissions yet.
 - Synced tables need a single-column primary key, and schema changes beyond adding nullable
@@ -246,7 +248,7 @@ Read these before adopting it. The reasoning is in [docs/HOW_IT_WORKS.md](docs/H
 ## Roadmap
 
 Log compaction and snapshots, web hardening (IndexedDB or Room on web), iOS, schema migrations,
-a text CRDT, file sync, access control and end-to-end encryption. Details in
+rich text, file sync, access control and end-to-end encryption. Details in
 [docs/ROADMAP.md](docs/ROADMAP.md).
 
 ## Contributing

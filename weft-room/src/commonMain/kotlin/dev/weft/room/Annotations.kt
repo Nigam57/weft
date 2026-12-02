@@ -5,7 +5,7 @@ import kotlin.reflect.KClass
 
 /**
  * Marks a Room `@Entity` as synced. Every column becomes a last-writer-wins field unless it
- * carries [SyncCounter], [SyncSet] or [SyncIgnore].
+ * carries [SyncCounter], [SyncSet], [SyncText] or [SyncIgnore].
  *
  * The entity needs a single-column primary key (a `String` such as a UUID is recommended; an
  * auto-generated integer would collide across devices).
@@ -38,6 +38,19 @@ public annotation class SyncCounter
 @Target(AnnotationTarget.PROPERTY, AnnotationTarget.FIELD)
 @Retention(AnnotationRetention.BINARY)
 public annotation class SyncSet
+
+/**
+ * Marks a text column as collaborative text. Write the whole new text to it as usual
+ * (`UPDATE cards SET notes = :notes`); Weft records only the part that changed, so edits made to
+ * different parts of the text on different devices are merged instead of one overwriting the
+ * other. Use it for notes and descriptions; short values such as titles are better left as
+ * last-writer-wins fields.
+ *
+ * The column must be a `String`, non-null or nullable; null reads as empty text.
+ */
+@Target(AnnotationTarget.PROPERTY, AnnotationTarget.FIELD)
+@Retention(AnnotationRetention.BINARY)
+public annotation class SyncText
 
 /**
  * Documents that a text column holds a fractional-index order key (see

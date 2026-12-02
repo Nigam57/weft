@@ -71,7 +71,7 @@ class RoomSyncStoreTest {
         assertEquals("cards", cards.collection)
         assertEquals(
             listOf("title" to ColumnKind.Field, "done" to ColumnKind.Field, "list_id" to ColumnKind.Field, "position" to ColumnKind.Field,
-                "votes" to ColumnKind.Counter, "labels" to ColumnKind.Set, "estimate" to ColumnKind.Field),
+                "votes" to ColumnKind.Counter, "labels" to ColumnKind.Set, "estimate" to ColumnKind.Field, "notes" to ColumnKind.Text),
             cards.columns.map { it.name to it.kind },
             "@SyncIgnore and @Ignore properties are left out, @ColumnInfo names are used",
         )
@@ -224,6 +224,47 @@ class RoomSyncStoreTest {
     }
 
     @Test
+    fun aTextColumnRecordsOnlyWhatChanged(): Unit = runBlocking {
+        val db = open()
+        val store = RoomSyncStore(db, schema, VirtualClock(), newNode = { NodeId("phone") })
+        val cards = db.cards()
+        cards.insert(Card("c1", "Release", notes = "Ship on Friday"))
+        store.capture()
+        val insert = store.pending(100).last()
+        assertEquals(Change.TextInsert("notes", null, "Ship on Friday"), insert.change)
+
+        cards.setNotes("c1", "Ship on Monday")
+        assertEquals(2, store.capture(), "one remove and one insert")
+        val (remove, add) = store.pending(100).takeLast(2).map { it.change }
+        assertEquals(3, (remove as Change.TextRemove).spans.sumOf { it.length })
+        assertEquals("Mon", (add as Change.TextInsert).text)
+
+        cards.setNotes("c1", "Ship on Monday")
+        assertEquals(0, store.capture())
+        assertEquals("Ship on Monday", store.entity(EntityKey("cards", "c1"))!!.text("notes"))
+    }
+
+    @Test
+    fun twoClientsEditDifferentPartsOfTheSameNotesOffline(): Unit = runBlocking {
+        val harness = harness(2)
+        val (phone, laptop) = harness.replicas
+        phone.store.cards.insert(Card("c1", "Release", notes = "Ship the release on Friday"))
+        harness.settle()
+        assertEquals("Ship the release on Friday", laptop.store.cards.get("c1")?.notes)
+
+        harness.replicas.forEach { it.link.partitioned = true }
+        harness.clock.advance(1_000)
+        phone.store.cards.setNotes("c1", "Ship the beta release on Friday")
+        harness.clock.advance(1_000)
+        laptop.store.cards.setNotes("c1", "Ship the release on Monday, not before")
+
+        harness.healAndSettle()
+        harness.assertConverged()
+        assertEquals("Ship the beta release on Monday, not before", phone.store.cards.get("c1")?.notes)
+        assertEquals("Ship the beta release on Monday, not before", laptop.store.cards.get("c1")?.notes)
+    }
+
+    @Test
     fun aRowIsHeldBackUntilEveryMandatoryColumnHasArrived(): Unit = runBlocking {
         val db = open()
         val store = RoomSyncStore(db, schema, VirtualClock(1_000))
@@ -334,7 +375,12 @@ class RoomSyncStoreTest {
                 val replica = harness.replicas[random.nextInt(3)]
                 val cards = replica.store.cards
                 val id = ids[random.nextInt(ids.size)]
-                when (random.nextInt(14)) {
+                when (random.nextInt(16)) {
+                    14, 15 -> cards.get(id)?.let { card ->
+                        val at = random.nextInt(card.notes.length + 1)
+                        val cut = (at + random.nextInt(3)).coerceAtMost(card.notes.length)
+                        cards.setNotes(id, card.notes.substring(0, at) + listOf("a", "bc", " ", "")[random.nextInt(4)] + card.notes.substring(cut))
+                    }
                     0 -> replica.link.partitioned = !replica.link.partitioned
                     1 -> { replica.link.lostReplyRate = random.nextDouble(0.5); replica.link.duplicateRate = random.nextDouble() }
                     2 -> harness.clock.advance(random.nextLong(1, 1_000))

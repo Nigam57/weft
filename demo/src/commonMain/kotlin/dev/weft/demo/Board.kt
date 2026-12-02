@@ -23,6 +23,7 @@ data class Card(
     val votes: Long,
     val labels: List<String>,
     val assignees: List<String>,
+    val notes: String = "",
 )
 
 /** Names shared by every client so that Room tables and in-memory collections line up. */
@@ -36,6 +37,7 @@ object BoardNames {
     const val VOTES = "votes"
     const val LABELS = "labels"
     const val ASSIGNEES = "assignees"
+    const val NOTES = "notes"
 
     val LABEL_CHOICES = listOf("bug", "feature", "urgent", "design")
     val PEOPLE = listOf("Ada", "Grace", "Linus")
@@ -61,6 +63,12 @@ interface BoardRepository {
     suspend fun vote(id: String, delta: Long)
     suspend fun toggleLabel(id: String, label: String)
     suspend fun toggleAssignee(id: String, person: String)
+
+    /**
+     * Makes the card's notes read [notes]. Notes are collaborative text: only the part that
+     * changed is recorded, so edits made elsewhere to other parts of the notes are kept.
+     */
+    suspend fun setNotes(id: String, notes: String)
 
     /** Moves a card to position [index] of [toListId], counting the other cards of that list. */
     suspend fun moveCard(id: String, toListId: String, index: Int)
@@ -92,6 +100,7 @@ object Seed {
                 add(Ops.assign(stamp(), key, BoardNames.POSITION, Value.Text(card.position)))
                 card.labels.forEach { add(Ops.add(stamp(), key, BoardNames.LABELS, Value.Text(it))) }
                 card.assignees.forEach { add(Ops.add(stamp(), key, BoardNames.ASSIGNEES, Value.Text(it))) }
+                if (card.notes.isNotEmpty()) add(Ops.insertText(stamp(), key, BoardNames.NOTES, 0, card.notes, null))
             }
         }
     }
@@ -101,7 +110,7 @@ object Seed {
     }
     val cards = FractionalIndex.nBetween(null, null, 3).let { keys ->
         listOf(
-            Card("card-welcome", "list-todo", "Drag me to another list", false, keys[0], 0, listOf("feature"), emptyList()),
+            Card("card-welcome", "list-todo", "Drag me to another list", false, keys[0], 0, listOf("feature"), emptyList(), "Notes are collaborative text."),
             Card("card-offline", "list-todo", "Switch on \"Work offline\", edit, then reconnect", false, keys[1], 0, emptyList(), emptyList()),
             Card("card-inspect", "list-doing", "Open the inspector to watch ops merge", false, keys[2], 0, listOf("design"), listOf("Ada")),
         )

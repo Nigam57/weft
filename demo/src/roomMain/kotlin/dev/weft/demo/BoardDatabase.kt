@@ -15,12 +15,13 @@ import dev.weft.room.SyncOrder
 import dev.weft.room.SyncSchema
 import dev.weft.room.SyncSet
 import dev.weft.room.SyncSets
+import dev.weft.room.SyncText
 import dev.weft.room.Syncable
 import dev.weft.room.WeftSchema
 import kotlinx.coroutines.flow.Flow
 
 // This file is the whole "make my Room data sync" story: ordinary entities and DAOs, plus the
-// @Syncable, @SyncCounter, @SyncSet and @SyncOrder annotations.
+// @Syncable, @SyncCounter, @SyncSet, @SyncText and @SyncOrder annotations.
 
 @Syncable
 @Entity(tableName = "lists")
@@ -41,6 +42,7 @@ data class CardEntity(
     @SyncCounter val votes: Long = 0,
     @SyncSet val labels: String = SyncSets.EMPTY,
     @SyncSet val assignees: String = SyncSets.EMPTY,
+    @SyncText val notes: String = "",
 )
 
 @Dao
@@ -91,6 +93,10 @@ interface BoardDao {
     @Query("UPDATE cards SET assignees = :assignees WHERE id = :id")
     suspend fun setAssignees(id: String, assignees: String)
 
+    // The whole new text is written; Weft works out what changed and syncs only that.
+    @Query("UPDATE cards SET notes = :notes WHERE id = :id")
+    suspend fun setNotes(id: String, notes: String)
+
     @Query("UPDATE cards SET list_id = :listId, position = :position WHERE id = :id")
     suspend fun move(id: String, listId: String, position: String)
 
@@ -98,7 +104,7 @@ interface BoardDao {
     suspend fun deleteCard(id: String)
 }
 
-@Database(entities = [ListEntity::class, CardEntity::class], version = 1, exportSchema = false)
+@Database(entities = [ListEntity::class, CardEntity::class], version = 2, exportSchema = false)
 @ConstructedBy(BoardDatabaseConstructor::class)
 abstract class BoardDatabase : RoomDatabase() {
     abstract fun board(): BoardDao

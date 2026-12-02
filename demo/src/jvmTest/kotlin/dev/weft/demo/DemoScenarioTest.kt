@@ -124,17 +124,19 @@ class DemoScenarioTest {
                 phone.repository.vote(card, 2)
                 phone.repository.toggleLabel(card, "urgent")
                 phone.repository.moveCard(card, "list-doing", 0)
+                phone.repository.setNotes(card, "Notes are collaborative text. Android added this.")
                 delay(30)
                 laptop.repository.renameCard(card, "Ship the release notes (edited on Desktop)")
                 laptop.repository.vote(card, 3)
                 laptop.repository.toggleLabel(card, "bug")
                 laptop.repository.toggleAssignee(card, "Grace")
+                laptop.repository.setNotes(card, "Desktop added this. Notes are collaborative text.")
                 laptop.repository.addCard("list-todo", "Written offline on Desktop")
                 delay(30)
                 browser.repository.vote(card, 1)
                 browser.repository.setDone("card-offline", true)
                 eventually("edits are queued") { phone.engine.state.value.pending > 0 && laptop.engine.state.value.pending > 0 }
-                frame("3. Each edits the same card offline: title, votes, labels, position.", "demo-3-conflict")
+                frame("3. Each edits the same card offline: title, notes, votes, labels, position.", "demo-3-conflict")
 
                 clients.forEach { it.connectivity.setOnline(true) }
                 synced()
@@ -146,6 +148,7 @@ class DemoScenarioTest {
                 assertEquals(6L, merged.votes, "2 + 3 + 1: every vote counts")
                 assertEquals(listOf("bug", "feature", "urgent"), merged.labels, "labels from both devices are kept")
                 assertEquals(listOf("Grace"), merged.assignees)
+                assertEquals("Desktop added this. Notes are collaborative text. Android added this.", merged.notes, "both edits to the notes are kept")
                 assertEquals("list-doing", merged.listId, "the move made on Android survives the rename made on Desktop")
                 val boards = clients.map { it.repository.cards.first() }
                 assertEquals(boards[0], boards[1], "Android and Desktop agree")

@@ -87,6 +87,7 @@ Skew *within* the tolerance is harmless for convergence. It only biases which ed
 | Tombstone | deleting rows | a last-writer-wins "deleted" flag | see below |
 | PN-counter | likes, votes, stock | per device, keep the larger running total | all increments count |
 | OR-Set | tags, members | union of adds and of removed tags | add wins over remove |
+| Text | notes, descriptions | union of inserted runs and of removed characters | both edits are kept |
 | Ordered list | board order, playlists | a fractional-index key in a LWW register | moves of different items both apply |
 
 ### Last-writer-wins register
@@ -120,6 +121,35 @@ Every add gets a unique tag (the op's stamp). A remove lists the tags it has *se
 element, and only those are removed. If Bob removes "urgent" while Alice, who has not seen the
 remove, adds "urgent" again, Alice's add has a tag Bob never listed. It survives: add wins.
 Removed tags are remembered so a late duplicate of an old add cannot resurrect it.
+
+### Collaborative text
+
+A register is the wrong tool for a paragraph: if Alice fixes a typo at the start while Bob adds a
+sentence at the end, one of them loses everything they typed. A `@SyncText` column is a sequence
+CRDT instead (a Replicated Growable Array, in its tree form).
+
+- Every character has a permanent id: the stamp of the op that typed it, plus its offset in that
+  op. An insert says "this run of characters goes after character X", not "at position 7", so it
+  still means the same thing after other people's edits have shifted everything.
+- A delete names the characters it removes. They are marked, not erased, so an insert anchored to
+  a deleted character still has somewhere to go.
+- To read the text, walk the tree of "typed after" links. Where two runs were typed after the
+  same character, the one with the later stamp comes first. That rule depends only on the set of
+  inserts and deletes, so every device that has the same ops shows the same text.
+
+The state is just two growing sets, inserted runs and removed characters, and merging is their
+union. So text merges like every other type: in any order, with duplicates, with no extra
+protocol. A run whose anchor has not arrived yet is kept and stays hidden until it does.
+
+Text typed in one go stays together. Two people typing at the same spot get one run after the
+other, never letters shuffled together.
+
+Apps do not have to speak in inserts and deletes. A text box or an `UPDATE` only says "the text
+is now this", so Weft compares it with the text it has, keeps the common beginning and end, and
+records the middle as one delete and one insert. One caveat follows: save as the user types, not
+minutes later. The comparison is against the text as it stands on the device at that moment, and
+if another device's edit has merged in since the user started, a late save would read that edit
+as something the user deleted.
 
 ### Ordered lists with fractional indexing
 
@@ -187,9 +217,12 @@ Weft makes choices that are right for many apps and wrong for some.
   that span rows, such as "stock never goes below zero" or "names are unique". Enforce those on a
   server, or model them so that they merge (reservations instead of a shared stock number).
 - **Last writer wins loses the earlier edit of the same field.** That is right for a checkbox and
-  wrong for a long document. Collaborative text needs a sequence CRDT, which is on the roadmap.
+  wrong for a paragraph, which is what the text type is for.
+- **Text is plain and never shrinks.** There is no formatting, and deleted characters are kept
+  as tombstones, so a field's stored state grows with every character ever typed. It suits
+  notes and descriptions, not book-length documents; `docs/BENCHMARKS.md` has the numbers.
 - **Time decides.** Within the drift tolerance, a device with a fast clock wins ties.
-- **History grows.** The server keeps every op, and OR-Sets remember removed tags. Compaction is
+- **History grows.** The server keeps every op, and OR-Sets and text fields remember what was removed. Compaction is
   on the roadmap; `docs/BENCHMARKS.md` shows the growth.
 - **A server is required.** Devices sync through it, not directly with each other.
 - **No per-user permissions yet.** Everyone with a token shares one data set.
