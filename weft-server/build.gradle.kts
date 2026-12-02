@@ -18,8 +18,9 @@ application {
 
 dependencies {
     api(project(":weft-core"))
-    implementation(libs.ktor.server.core)
-    implementation(libs.ktor.server.netty)
+    // Ktor types appear in the public API (weftModule, startWeftServer).
+    api(libs.ktor.server.core)
+    api(libs.ktor.server.netty)
     implementation(libs.ktor.server.websockets)
     implementation(libs.ktor.server.cors)
     implementation(libs.sqlite.jdbc)
