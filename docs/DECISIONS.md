@@ -31,3 +31,8 @@ Running log. One line of reasoning per decision. Newest at the bottom.
 | 25 | 2026-12-02 | A remote row is inserted only once all its `NOT NULL` columns without defaults have arrived. | Ops can arrive in any order; inserting early would violate constraints. |
 | 26 | 2026-12-02 | Set columns are stored as canonical JSON text (`SyncSets`), counters as plain integers. | Works with ordinary Room columns and DAO queries, no custom types required. |
 | 27 | 2026-12-02 | `:weft-room` targets Android and JVM only. | Room 3's web driver is too new; web uses `MemoryStore`. |
+| 28 | 2026-12-02 | The server stores its op log with plain `sqlite-jdbc`, not Exposed or SQLDelight. | One table and four statements; an ORM would add a dependency and nothing else. |
+| 29 | 2026-12-02 | The server is an op relay: it validates, orders and fans out ops but does not materialize state. | Keeps the server tiny and schema-free. Server-side compaction and snapshots are on the roadmap. |
+| 30 | 2026-12-02 | Pushes go over HTTP even when the WebSocket is open; the socket carries server-to-client ops (and accepts pushes for clients that want them). | HTTP pushes have simple request/response retry semantics; the socket only needs to be a feed. |
+| 31 | 2026-12-02 | Browser WebSockets authenticate with `?token=` because they cannot set headers. | Standard workaround; documented as a reason to use short-lived tokens behind TLS. |
+| 32 | 2026-12-02 | The Docker image packages a host-built distribution. | A Gradle build inside the container would need the Android SDK just to configure the other modules. |
