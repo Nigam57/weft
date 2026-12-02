@@ -13,6 +13,7 @@ plugins {
     alias(libs.plugins.kotlin.jvm) apply false
     alias(libs.plugins.kotlin.serialization) apply false
     alias(libs.plugins.android.kmp.library) apply false
+    alias(libs.plugins.ksp) apply false
 }
 
 // Kotlin/JS and Kotlin/Wasm run their tests on Node.js. Use the Node.js that is already on the

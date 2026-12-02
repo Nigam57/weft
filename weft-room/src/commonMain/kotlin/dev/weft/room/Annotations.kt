@@ -1,0 +1,72 @@
+package dev.weft.room
+
+import dev.weft.core.DeletePolicy
+import kotlin.reflect.KClass
+
+/**
+ * Marks a Room `@Entity` as synced. Every column becomes a last-writer-wins field unless it
+ * carries [SyncCounter], [SyncSet] or [SyncIgnore].
+ *
+ * The entity needs a single-column primary key (a `String` such as a UUID is recommended; an
+ * auto-generated integer would collide across devices).
+ *
+ * @property collection the name the entity syncs under. Defaults to the table name. Every app
+ *   that shares data must use the same name.
+ * @property deletePolicy how a delete and an edit of the same row are reconciled.
+ */
+@Target(AnnotationTarget.CLASS)
+@Retention(AnnotationRetention.BINARY)
+public annotation class Syncable(
+    val collection: String = "",
+    val deletePolicy: DeletePolicy = DeletePolicy.DeleteWins,
+)
+
+/**
+ * Marks an integer column as a counter. Change it with relative updates
+ * (`UPDATE cards SET votes = votes + 1`); increments made on different devices all add up
+ * instead of overwriting each other.
+ */
+@Target(AnnotationTarget.PROPERTY, AnnotationTarget.FIELD)
+@Retention(AnnotationRetention.BINARY)
+public annotation class SyncCounter
+
+/**
+ * Marks a text column as a set of strings, stored in the form produced by [SyncSets.encode].
+ * Elements added on one device and removed on another merge per element, and a concurrent add
+ * wins over a remove.
+ */
+@Target(AnnotationTarget.PROPERTY, AnnotationTarget.FIELD)
+@Retention(AnnotationRetention.BINARY)
+public annotation class SyncSet
+
+/**
+ * Documents that a text column holds a fractional-index order key (see
+ * `dev.weft.core.crdt.FractionalIndex`). It syncs as a last-writer-wins field; sort by it and
+ * then by primary key.
+ */
+@Target(AnnotationTarget.PROPERTY, AnnotationTarget.FIELD)
+@Retention(AnnotationRetention.BINARY)
+public annotation class SyncOrder
+
+/** Excludes a column from sync. It must be nullable or have a default value. */
+@Target(AnnotationTarget.PROPERTY, AnnotationTarget.FIELD)
+@Retention(AnnotationRetention.BINARY)
+public annotation class SyncIgnore
+
+/**
+ * Asks the Weft KSP processor to generate a [WeftSchema] for the listed [Syncable] entities.
+ *
+ * In a multiplatform module, put it on an `expect object` and the processor generates the
+ * `actual` for each target, the same way Room generates database constructors:
+ *
+ * ```
+ * @SyncSchema(entities = [Card::class, BoardList::class])
+ * @Suppress("KotlinNoActualForExpect")
+ * expect object BoardSchema : WeftSchema
+ * ```
+ *
+ * On any other class or interface `Foo`, the processor generates `object Foo_WeftSchema`.
+ */
+@Target(AnnotationTarget.CLASS)
+@Retention(AnnotationRetention.BINARY)
+public annotation class SyncSchema(val entities: Array<KClass<*>>)

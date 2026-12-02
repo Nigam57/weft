@@ -3,11 +3,11 @@
 **Read this first in every session**, then `docs/DECISIONS.md` and `git log -20`. Continue from
 "Next step". Never redo finished work. Run `. .\scripts\env.ps1` before any command.
 
-## Current milestone: M4
+## Current milestone: M5
 
 ## Next step
 
-Build `:weft-room` + `:weft-ksp` (Room 3 store, `@Syncable` annotations, KSP schema/trigger generation, persistence tests).
+Build `:weft-server` (Ktor + SQLite) and `:weft-transport-ktor`, with end-to-end tests against a real local server.
 Modules are added to `settings.gradle.kts` as they are built, so the tree always compiles.
 
 ## Milestones
@@ -20,7 +20,7 @@ Modules are added to `settings.gradle.kts` as they are built, so the tree always
 - [x] **M1** `:weft-core`: HLC, LWW, tombstones, PN-counter, OR-Set, fractional list, serialization, property tests
 - [x] **M2** `:weft-testing` harness and the convergence suite on a fake network
 - [x] **M3** `:weft-engine`: op-log store interface, delta sync, retry, idempotency, in-memory store
-- [ ] **M4** `:weft-room` + `:weft-ksp`: annotations, codegen, Room store, persistence tests
+- [x] **M4** `:weft-room` + `:weft-ksp`: annotations, codegen, Room store, persistence tests
 - [ ] **M5** `:weft-server` + `:weft-transport-ktor`: end-to-end tests against a real local server
 - [ ] **M6** `:weft-compose` + `:demo`: Desktop, then Android, then web if feasible
 - [ ] **M7** Benchmarks, docs, README, demo script, polish
@@ -34,9 +34,12 @@ Modules are added to `settings.gradle.kts` as they are built, so the tree always
 ## Test status
 
 `.\scripts\gw.ps1 allTests` is green on JVM, Android host, JS (Node) and Wasm (Node):
-`weft-core` 54 tests, `weft-testing` 8, `weft-engine` 17 (per target).
+`weft-core` 54 tests, `weft-testing` 8, `weft-engine` 17 (per target). `weft-room` 17 tests (JVM only: they need the bundled SQLite driver).
+
+Room tests must use `runBlocking`, not `runTest`: virtual time makes Room's connection-pool timeouts fire instantly and hang the test.
 
 ## Session log
 
 - 2026-12-02: project started. Inventory done, nothing installed, caches on `D:\dev`.
 - 2026-12-02: M0-M3 done. Core CRDTs, engine, in-memory store, test harness. Rejected ops roll back (confirmed vs pending state).
+- 2026-12-02: M4 done. Room 3 store with trigger capture and merge-apply; KSP generates `WeftSchema` from `@Syncable` entities.

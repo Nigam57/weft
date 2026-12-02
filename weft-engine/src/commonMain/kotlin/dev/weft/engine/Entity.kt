@@ -4,7 +4,6 @@ import dev.weft.core.EntityKey
 import dev.weft.core.EntityState
 import dev.weft.core.Hlc
 import dev.weft.core.Value
-import dev.weft.core.booleanOrNull
 import dev.weft.core.doubleOrNull
 import dev.weft.core.longOrNull
 import dev.weft.core.textOrNull
@@ -34,8 +33,15 @@ public class Entity(
     /** A float field, or null if unset, null or of another type. */
     public fun double(field: String): Double? = state.field(field)?.doubleOrNull
 
-    /** A boolean field, or null if unset, null or of another type. */
-    public fun bool(field: String): Boolean? = state.field(field)?.booleanOrNull
+    /**
+     * A boolean field, or null if unset, null or of another type. Integers 0 and 1 also read as
+     * booleans, because that is how SQLite, and so the Room store, represents them.
+     */
+    public fun bool(field: String): Boolean? = when (val value = state.field(field)) {
+        is Value.Bool -> value.value
+        is Value.Int64 -> when (value.value) { 0L -> false; 1L -> true; else -> null }
+        else -> null
+    }
 
     /** The value of a counter field; zero if never changed. */
     public fun counter(field: String): Long = state.counter(field)

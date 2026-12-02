@@ -23,3 +23,11 @@ Running log. One line of reasoning per decision. Newest at the bottom.
 | 17 | 2026-12-02 | Maven group `io.github.nigam57`, packages `dev.weft.*`. | The group must be verifiable on Maven Central; a GitHub-based namespace needs no domain. |
 | 18 | 2026-12-02 | `MemoryStore` persists a whole-state snapshot after each change. | Simple and atomic; fine for browsers and small data. Large data sets use the Room store. |
 | 19 | 2026-12-02 | npm lock files auto-update instead of failing the build. | They change whenever a module gains a web target; the diff is still reviewable. |
+| 20 | 2026-12-02 | Room 3 (`androidx.room3`) works with KSP on Android and JVM, so there is no SQLDelight fallback. | Verified by build and tests. |
+| 21 | 2026-12-02 | The KSP processor generates a `WeftSchema` (plain data), not Room entities, DAOs or SQL files. Triggers and merge-apply SQL are built at runtime from that schema plus `PRAGMA table_info`. | Avoids chaining into Room's processor, which research flagged as unreliable; hand-written schemas work too. |
+| 22 | 2026-12-02 | `@SyncSchema` on an `expect object` generates the `actual`; on any other class it generates `<Name>_WeftSchema`. | KSP cannot generate into `commonMain`; this mirrors Room's own `RoomDatabaseConstructor` pattern. |
+| 23 | 2026-12-02 | Local changes are captured by `AFTER` triggers into `weft_changes` and stamped with HLCs in a later `capture` step, which diffs against the stored CRDT state. | SQL triggers cannot issue HLCs; diffing against state makes counters and sets correct even when several edits pile up. |
+| 24 | 2026-12-02 | A one-row flag in `weft_meta` disables the triggers while Weft writes merged rows. | Prevents remote changes echoing back as local edits (same idea as cr-sqlite's sync bit). |
+| 25 | 2026-12-02 | A remote row is inserted only once all its `NOT NULL` columns without defaults have arrived. | Ops can arrive in any order; inserting early would violate constraints. |
+| 26 | 2026-12-02 | Set columns are stored as canonical JSON text (`SyncSets`), counters as plain integers. | Works with ordinary Room columns and DAO queries, no custom types required. |
+| 27 | 2026-12-02 | `:weft-room` targets Android and JVM only. | Room 3's web driver is too new; web uses `MemoryStore`. |

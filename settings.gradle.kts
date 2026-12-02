@@ -20,3 +20,5 @@ rootProject.name = "weft"
 include(":weft-core")
 include(":weft-engine")
 include(":weft-testing")
+include(":weft-ksp")
+include(":weft-room")
