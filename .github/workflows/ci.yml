@@ -56,6 +56,35 @@ jobs:
         env:
           WEFT_BENCH_QUICK: "1"
 
+      # The image packages the distribution built above it. Started for real and asked a few questions.
+      - name: Build and smoke-test the server image
+        if: runner.os == 'Linux'
+        run: |
+          ./gradlew :weft-server:installDist
+          docker build -t weft-server weft-server
+          docker run -d --name weft -p 8080:8080 -e WEFT_TOKENS=ci-token weft-server
+          for i in $(seq 1 60); do curl -fs http://127.0.0.1:8080/health && break; sleep 1; done
+          echo
+          auth="Authorization: Bearer ci-token"
+          test "$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/v1/ops)" = 401
+          curl -fs -H "$auth" -H 'Content-Type: application/json' -d '{"v":1,"n":"ci","o":[{"id":"000000000001-0000-ci","c":"cards","e":"c1","ch":{"k":"set","f":"title","v":{"k":"t","value":"from CI"}}}]}' http://127.0.0.1:8080/v1/ops | tee push.json
+          grep -q '"a":1' push.json
+          curl -fs -H "$auth" 'http://127.0.0.1:8080/v1/ops?since=0' | grep -q 'from CI'
+          curl -fs -H "$auth" http://127.0.0.1:8080/v1/snapshot | grep -q 'from CI'
+          hash=$(printf 'hello blob' | sha256sum | cut -d' ' -f1)
+          printf 'hello blob' | curl -fs -X PUT -H "$auth" --data-binary @- "http://127.0.0.1:8080/v1/blobs/$hash?offset=0"
+          curl -fs -X POST -H "$auth" "http://127.0.0.1:8080/v1/blobs/$hash/complete" | grep -q '"c":true'
+          test "$(curl -fs -H "$auth" "http://127.0.0.1:8080/v1/blobs/$hash")" = 'hello blob'
+          # Data must survive the container: stop it, start it again, ask again.
+          docker restart weft
+          for i in $(seq 1 60); do curl -fs http://127.0.0.1:8080/health && break; sleep 1; done
+          curl -fs -H "$auth" http://127.0.0.1:8080/v1/snapshot | grep -q 'from CI'
+          test "$(curl -fs -H "$auth" "http://127.0.0.1:8080/v1/blobs/$hash")" = 'hello blob'
+          for i in $(seq 1 45); do test "$(docker inspect --format '{{.State.Health.Status}}' weft)" = healthy && break; sleep 1; done
+          docker inspect --format '{{.State.Health.Status}}' weft | grep -q healthy
+          docker logs weft | tail -5
+          docker rm -f weft
+
       - name: Upload test reports
         if: failure()
         uses: actions/upload-artifact@v4
