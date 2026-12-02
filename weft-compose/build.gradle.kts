@@ -16,3 +16,7 @@ kotlin {
         }
     }
 }
+
+// This module has no UI tests. The Compose plugin's check for browser UI-test bundling would
+// otherwise fail `allTests` on the web targets (https://youtrack.jetbrains.com/issue/CMP-4906).
+tasks.matching { it.name.startsWith("checkComposeUiTestConfiguration") }.configureEach { enabled = false }

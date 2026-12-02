@@ -1,0 +1,58 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Build and test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      # Kotlin/JS and Kotlin/Wasm tests run on the Node.js found on the PATH (see build.gradle.kts).
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      # JVM, Android host, JS and Wasm tests of every library module, plus the KSP processor and the server.
+      - name: Test
+        run: ./gradlew allTests :weft-ksp:test :weft-server:test --continue
+
+      # The demo test renders the real UI off screen. It has only been verified on Windows.
+      - name: Demo scenario test
+        if: runner.os == 'Windows'
+        run: ./gradlew :demo:jvmTest
+
+      - name: Build the Android demo and smoke-run the benchmarks
+        run: ./gradlew :demo-android:assembleDebug :benchmarks:run
+        env:
+          WEFT_BENCH_QUICK: "1"
+
+      - name: Upload test reports
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: test-reports-${{ matrix.os }}
+          path: "**/build/reports/tests/**"
+          retention-days: 7

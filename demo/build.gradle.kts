@@ -16,7 +16,7 @@ kotlin {
 
     android {
         namespace = "dev.weft.demo"
-        compileSdk = 36
+        compileSdk = 37
         minSdk = 24
     }
 

@@ -9,13 +9,14 @@ import org.jetbrains.kotlin.gradle.targets.wasm.nodejs.WasmNodeJsPlugin
 plugins {
     id("org.jetbrains.kotlin.multiplatform")
     id("com.android.kotlin.multiplatform.library")
+    id("com.vanniktech.maven.publish")
 }
 
 group = providers.gradleProperty("GROUP").get()
 version = providers.gradleProperty("VERSION_NAME").get()
 
 /** Set `weft.web=false` in a module's gradle.properties to leave out the browser targets. */
-val webEnabled = providers.gradleProperty("weft.web").map { it.toBoolean() }.getOrElse(true)
+val webEnabled = (findProperty("weft.web") as String?)?.toBoolean() ?: true
 
 kotlin {
     explicitApi()
@@ -25,7 +26,8 @@ kotlin {
 
     android {
         namespace = "dev.weft." + project.name.removePrefix("weft-").replace('-', '.')
-        compileSdk = 36
+        // Current OkHttp and Compose Android artifacts require compiling against API 37.
+        compileSdk = 37
         minSdk = 24
         withHostTest {}
     }
@@ -52,6 +54,13 @@ kotlin {
     compilerOptions {
         freeCompilerArgs.add("-Xexpect-actual-classes")
     }
+}
+
+// Maven Central publishing. Coordinates and POM metadata come from gradle.properties.
+// Artifacts are signed only when a key is supplied, so local publishing needs no setup.
+mavenPublishing {
+    publishToMavenCentral()
+    if (providers.gradleProperty("signingInMemoryKey").isPresent) signAllPublications()
 }
 
 // Use the Node.js already installed on the machine instead of downloading one.

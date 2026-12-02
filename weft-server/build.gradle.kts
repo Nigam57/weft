@@ -1,5 +1,6 @@
 plugins {
     alias(libs.plugins.kotlin.jvm)
+    alias(libs.plugins.maven.publish)
     application
 }
 
@@ -38,4 +39,9 @@ dependencies {
 
 tasks.test {
     systemProperty("java.net.preferIPv4Stack", "true")
+}
+
+mavenPublishing {
+    publishToMavenCentral()
+    if (providers.gradleProperty("signingInMemoryKey").isPresent) signAllPublications()
 }
